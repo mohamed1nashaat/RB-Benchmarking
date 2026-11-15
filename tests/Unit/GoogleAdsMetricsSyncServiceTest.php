@@ -43,7 +43,7 @@ class GoogleAdsMetricsSyncServiceTest extends TestCase
         ]);
     }
 
-    public function test_placeholder_campaign_has_awareness_objective(): void
+    public function test_placeholder_campaign_is_classified_from_its_channel(): void
     {
         $googleAdsService = $this->app->make(GoogleAdsService::class);
         $service = new GoogleAdsMetricsSyncService($googleAdsService);
@@ -77,7 +77,12 @@ class GoogleAdsMetricsSyncServiceTest extends TestCase
             ->first();
 
         $this->assertNotNull($campaign, 'Placeholder campaign should be auto-created');
-        $this->assertEquals('awareness', $campaign->objective);
+        // A Search campaign is a lead/sales campaign at the bottom of the funnel, not awareness.
+        $this->assertContains($campaign->objective, ['leads', 'sales']);
+        $this->assertEquals('BOF', $campaign->funnel_stage);
+        $this->assertEquals('SEARCH', $campaign->channel_type);
+        $this->assertEquals('landing_page', $campaign->user_journey);
+        // No status in the metrics row: treated as removed.
         $this->assertEquals('archived', $campaign->status);
     }
 
