@@ -175,6 +175,12 @@ Schedule::command('facebook:backfill-metrics --full-history')
     ->onFailure($onFailure('facebook:backfill-metrics'))
     ->description('Monthly Facebook full history backfill (37-month API limit)');
 
+// Google Ads: re-check accounts flagged "access denied" and set their real status
+Schedule::command('google-ads:recheck-access')
+    ->dailyAt('05:30')
+    ->onFailure($onFailure('google-ads:recheck-access'))
+    ->description('Daily Google Ads access re-check');
+
 // Google Ads: Full backfill (captures any new historical data)
 Schedule::command('google-ads:backfill-metrics --full-history')
     ->monthlyOn(5, '04:00')  // 5th of each month at 4 AM

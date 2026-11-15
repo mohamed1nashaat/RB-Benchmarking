@@ -116,7 +116,7 @@ class GoogleAdsInsightsService
         return $out;
     }
 
-    private function search(string $customer, array $headers, string $gaql): array
+    public function search(string $customer, array $headers, string $gaql): array
     {
         $rows = [];
         $pageToken = null;
@@ -134,7 +134,7 @@ class GoogleAdsInsightsService
         return $rows;
     }
 
-    private function accessToken(Integration $integration): ?string
+    public function accessToken(Integration $integration): ?string
     {
         $cfg = (array) $integration->app_config;
         $expires = $cfg['expires_at'] ?? null;

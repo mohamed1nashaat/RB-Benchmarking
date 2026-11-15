@@ -193,10 +193,23 @@ class SyncGoogleAdsCampaigns extends Command
         foreach ($adAccounts as $adAccount) {
             $accountIndex++;
 
-            // Skip accounts flagged as permission_denied
-            if ($adAccount->status === 'permission_denied') {
-                $this->warn("  Skipping {$adAccount->account_name} — flagged as permission_denied");
+            // Accounts closed in Google are skipped; the account sync reactivates them if they reopen.
+            if ($adAccount->status === 'canceled') {
                 continue;
+            }
+
+            // Flagged accounts are re-checked once a day instead of being skipped forever:
+            // access may be back, or the account may simply be closed in Google.
+            if ($adAccount->status === 'permission_denied') {
+                if (!\App\Services\GoogleAdsAccessChecker::dueForCheck($adAccount)) {
+                    $this->warn("  Skipping {$adAccount->account_name} — access denied (re-checked daily)");
+                    continue;
+                }
+                $check = app(\App\Services\GoogleAdsAccessChecker::class)->recheck($adAccount);
+                $this->line("  Re-checked {$adAccount->account_name}: {$check['status']} ({$check['reason']})");
+                if ($check['status'] !== 'active') {
+                    continue;
+                }
             }
 
             try {
@@ -253,10 +266,23 @@ class SyncGoogleAdsCampaigns extends Command
         foreach ($adAccounts as $adAccount) {
             $accountIndex++;
 
-            // Skip accounts flagged as permission_denied
-            if ($adAccount->status === 'permission_denied') {
-                $this->warn("  Skipping {$adAccount->account_name} — flagged as permission_denied");
+            // Accounts closed in Google are skipped; the account sync reactivates them if they reopen.
+            if ($adAccount->status === 'canceled') {
                 continue;
+            }
+
+            // Flagged accounts are re-checked once a day instead of being skipped forever:
+            // access may be back, or the account may simply be closed in Google.
+            if ($adAccount->status === 'permission_denied') {
+                if (!\App\Services\GoogleAdsAccessChecker::dueForCheck($adAccount)) {
+                    $this->warn("  Skipping {$adAccount->account_name} — access denied (re-checked daily)");
+                    continue;
+                }
+                $check = app(\App\Services\GoogleAdsAccessChecker::class)->recheck($adAccount);
+                $this->line("  Re-checked {$adAccount->account_name}: {$check['status']} ({$check['reason']})");
+                if ($check['status'] !== 'active') {
+                    continue;
+                }
             }
 
             try {
@@ -316,7 +342,8 @@ class SyncGoogleAdsCampaigns extends Command
             str_contains($message, 'The user must have accepted');
 
         if ($isPermissionError) {
-            $adAccount->update(['status' => 'permission_denied']);
+            // A closed/cancelled Google account is not an access problem: record it as canceled.
+            $adAccount->update(['status' => str_contains($message, 'CUSTOMER_NOT_ENABLED') ? 'canceled' : 'permission_denied']);
             $this->warn("  Flagged {$adAccount->account_name} as permission_denied — will be skipped on future syncs");
             Log::warning('Google Ads account flagged as permission_denied', [
                 'account_id' => $adAccount->id,

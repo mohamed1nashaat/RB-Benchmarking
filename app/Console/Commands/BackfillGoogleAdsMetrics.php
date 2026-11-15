@@ -168,7 +168,7 @@ class BackfillGoogleAdsMetrics extends Command
                         // PERMISSION_DENIED / CUSTOMER_NOT_ENABLED — no point retrying remaining chunks
                         if (str_contains($e->getMessage(), 'PERMISSION_DENIED') || str_contains($e->getMessage(), 'CUSTOMER_NOT_ENABLED')) {
                             $this->warn("      ⚠ Account not accessible — skipping remaining chunks");
-                            $adAccount->update(['status' => 'permission_denied']);
+                            $adAccount->update(['status' => str_contains($e->getMessage(), 'CUSTOMER_NOT_ENABLED') ? 'canceled' : 'permission_denied']);
                             break;
                         }
                     }
