@@ -27,13 +27,13 @@
         </div>
     @else
         {{-- Header with Back Button --}}
-        <div class="flex items-center gap-x-4">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
             <a href="{{ route('ad-accounts') }}" wire:navigate class="btn-secondary">
                 <x-heroicon-o-arrow-left class="h-4 w-4 me-2" />
                 {{ __('pages.ad_accounts.back_to_accounts') }}
             </a>
 
-            <div class="flex-1">
+            <div class="flex-1 min-w-[200px]">
                 <div class="flex items-center gap-x-3">
                     <div>
                         <h1 class="section-title">{{ $adAccount['account_name'] }}</h1>
@@ -45,7 +45,7 @@
                 </div>
             </div>
 
-            <div class="flex items-center gap-x-3">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                 {{-- Quick action CTAs --}}
                 <a href="{{ route('report-builder') }}?ad_account_id={{ $accountId }}"
                    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-brand-500/10 text-brand-400 hover:bg-brand-500/20 border border-brand-500/20 transition-colors">
@@ -69,74 +69,64 @@
             </div>
         </div>
 
-        {{-- Account Details Card --}}
-        <div class="card p-6">
-            <h3 class="text-base font-semibold tracking-tight text-white">{{ __('pages.ad_accounts.account_info') }}</h3>
-            <p class="mt-1 text-sm text-gray-500">{{ __('pages.ad_accounts.account_info_description') }}</p>
-            <dl class="mt-6 border-t border-white/8">
-                <div class="py-4 border-b border-white/8 sm:grid sm:grid-cols-3 sm:gap-4">
-                    <dt class="micro-label">{{ __('pages.ad_accounts.external_account_id') }}</dt>
-                    <dd class="mt-1 text-sm text-white sm:mt-0 sm:col-span-2">{{ $adAccount['external_account_id'] }}</dd>
+        {{-- Account Details Card (compact) --}}
+        <div class="card p-5">
+            <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+                <div>
+                    <h3 class="text-base font-semibold tracking-tight text-white">{{ __('pages.ad_accounts.account_info') }}</h3>
+                    <p class="mt-0.5 text-xs text-gray-500">{{ __('pages.ad_accounts.account_info_description') }}</p>
                 </div>
-                <div class="py-4 border-b border-white/8 sm:grid sm:grid-cols-3 sm:gap-4">
-                    <dt class="micro-label">{{ __('labels.platform') }}</dt>
-                    <dd class="mt-1 text-sm text-white sm:mt-0 sm:col-span-2 capitalize">{{ $adAccount['platform'] }}</dd>
-                </div>
-                <div class="py-4 border-b border-white/8 sm:grid sm:grid-cols-3 sm:gap-4">
-                    <dt class="micro-label">{{ __('labels.industry') }}</dt>
-                    <dd class="mt-1 text-sm text-white sm:mt-0 sm:col-span-2">
-                        <select wire:model="editableAccount.industry" wire:change="updateAccountInfo"
-                            class="input-field">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full lg:w-auto lg:min-w-[520px]">
+                    <label class="block">
+                        <span class="micro-label">{{ __('labels.industry') }}</span>
+                        <select wire:model="editableAccount.industry" wire:change="updateAccountInfo" class="input-field mt-1">
                             <option value="">{{ __('placeholders.select_industry') }}</option>
                             @foreach($industries as $key => $label)
                                 <option value="{{ $key }}">{{ $label }}</option>
                             @endforeach
                         </select>
-                    </dd>
-                </div>
-                <div class="py-4 border-b border-white/8 sm:grid sm:grid-cols-3 sm:gap-4">
-                    <dt class="micro-label">{{ __('labels.category') }}</dt>
-                    <dd class="mt-1 text-sm text-white sm:mt-0 sm:col-span-2">
-                        <select wire:model="editableAccount.category" wire:change="updateAccountInfo"
-                            class="input-field">
+                    </label>
+                    <label class="block">
+                        <span class="micro-label">{{ __('labels.category') }}</span>
+                        <select wire:model="editableAccount.category" wire:change="updateAccountInfo" class="input-field mt-1">
                             <option value="">{{ __('pages.ad_accounts.select_category') }}</option>
                             @foreach($availableCategories as $cat)
                                 <option value="{{ $cat }}">{{ $cat }}</option>
                             @endforeach
                         </select>
-                    </dd>
+                    </label>
                 </div>
-                <div class="py-4 border-b border-white/8 sm:grid sm:grid-cols-3 sm:gap-4">
+            </div>
+            <dl class="mt-4 pt-4 border-t border-white/8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-3">
+                <div class="min-w-0">
+                    <dt class="micro-label">{{ __('pages.ad_accounts.external_account_id') }}</dt>
+                    <dd class="mt-1 text-sm text-white tabular-nums truncate" title="{{ $adAccount['external_account_id'] }}">{{ $adAccount['external_account_id'] }}</dd>
+                </div>
+                <div>
+                    <dt class="micro-label">{{ __('labels.platform') }}</dt>
+                    <dd class="mt-1 text-sm text-white capitalize">{{ $adAccount['platform'] }}</dd>
+                </div>
+                <div>
                     <dt class="micro-label">{{ __('labels.currency') }}</dt>
-                    <dd class="mt-1 text-sm text-white sm:mt-0 sm:col-span-2">{{ $adAccount['currency'] }}</dd>
+                    <dd class="mt-1 text-sm text-white">{{ $adAccount['currency'] }}</dd>
                 </div>
-                <div class="py-4 border-b border-white/8 sm:grid sm:grid-cols-3 sm:gap-4">
+                <div>
                     <dt class="micro-label">{{ __('pages.ad_accounts.total_campaigns') }}</dt>
-                    <dd class="mt-1 text-sm text-white sm:mt-0 sm:col-span-2">{{ count($campaigns) }}</dd>
+                    <dd class="mt-1 text-sm text-white tabular-nums">{{ count($campaigns) }}</dd>
                 </div>
-                <div class="py-4 border-b border-white/8 sm:grid sm:grid-cols-3 sm:gap-4">
+                <div>
                     <dt class="micro-label">{{ __('pages.ad_accounts.total_spend_sar') }}</dt>
-                    <dd class="mt-1 text-sm text-white sm:mt-0 sm:col-span-2">
-                        <span class="font-semibold text-white">SR {{ number_format($adAccount['total_spend_sar'] ?? 0, 2) }}</span>
-                        @if($filterStartDate && $filterEndDate)
-                            <span class="ms-2 rounded-full text-[11px] font-semibold uppercase tracking-wide px-2 py-0.5 bg-brand-500/15 text-brand-400">
-                                {{ $filterStartDate }} {{ __('common.to') }} {{ $filterEndDate }}
-                            </span>
-                        @else
-                            <span class="ms-2 text-xs text-gray-400">({{ __('date.all_time') }})</span>
-                        @endif
-                    </dd>
+                    <dd class="mt-1 text-sm font-semibold text-white tabular-nums">SR {{ number_format($adAccount['total_spend_sar'] ?? 0, 2) }}</dd>
+                    <dd class="text-[11px] text-gray-500">{{ $filterStartDate && $filterEndDate ? $filterStartDate.' '.__('common.to').' '.$filterEndDate : __('date.all_time') }}</dd>
                 </div>
-                <div class="py-4 border-b border-white/8 sm:grid sm:grid-cols-3 sm:gap-4">
+                <div>
                     <dt class="micro-label">{{ __('pages.ad_accounts.last_metrics_sync') }}</dt>
-                    <dd class="mt-1 text-sm sm:mt-0 sm:col-span-2">
-                        @if($adAccount['last_metrics_sync_at'])
-                            <span class="text-white">{{ \Carbon\Carbon::parse($adAccount['last_metrics_sync_at'])->format('M d, Y H:i') }}</span>
-                            <span class="text-gray-500 text-xs ms-2">({{ \Carbon\Carbon::parse($adAccount['last_metrics_sync_at'])->diffForHumans() }})</span>
-                        @else
-                            <span class="text-gray-400 italic">{{ __('pages.ad_accounts.never_synced') }}</span>
-                        @endif
-                    </dd>
+                    @if($adAccount['last_metrics_sync_at'])
+                        <dd class="mt-1 text-sm text-white">{{ \Carbon\Carbon::parse($adAccount['last_metrics_sync_at'])->format('M d, Y H:i') }}</dd>
+                        <dd class="text-[11px] text-gray-500">{{ \Carbon\Carbon::parse($adAccount['last_metrics_sync_at'])->diffForHumans() }}</dd>
+                    @else
+                        <dd class="mt-1 text-sm text-gray-400 italic">{{ __('pages.ad_accounts.never_synced') }}</dd>
+                    @endif
                 </div>
             </dl>
         </div>
@@ -281,7 +271,7 @@
                                 </td>
                                 <td>
                                     <select wire:change="updateCampaign({{ $campaign['id'] }}, 'funnel_stage', $event.target.value)"
-                                        class="input-field">
+                                        class="input-field min-w-[92px]">
                                         <option value="" @selected(empty($campaign['funnel_stage']))>{{ __('labels.select') }}</option>
                                         <option value="TOF" @selected(($campaign['funnel_stage'] ?? '') === 'TOF')>TOF</option>
                                         <option value="MOF" @selected(($campaign['funnel_stage'] ?? '') === 'MOF')>MOF</option>
@@ -290,7 +280,7 @@
                                 </td>
                                 <td>
                                     <select wire:change="updateCampaign({{ $campaign['id'] }}, 'sub_industry', $event.target.value)"
-                                        class="input-field"
+                                        class="input-field min-w-[180px]"
                                         title="{{ __('tooltips.sub_categories_source') }}">
                                         <option value="" @selected(empty($campaign['sub_industry']))>{{ __('labels.select') }}</option>
                                         @if(!empty($campaign['sub_industry']) && !in_array($campaign['sub_industry'], $campaignCategories))
@@ -303,7 +293,7 @@
                                 </td>
                                 <td>
                                     <select wire:change="updateCampaign({{ $campaign['id'] }}, 'user_journey', $event.target.value)"
-                                        class="input-field">
+                                        class="input-field min-w-[150px]">
                                         <option value="" @selected(empty($campaign['user_journey']))>{{ __('labels.select') }}</option>
                                         <option value="instant_form" @selected(($campaign['user_journey'] ?? '') === 'instant_form')>{{ __('user_journeys.instant_form') }}</option>
                                         <option value="landing_page" @selected(($campaign['user_journey'] ?? '') === 'landing_page')>{{ __('user_journeys.landing_page') }}</option>
