@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // On a fresh database this runs before create_reports_table, which already includes these columns.
+        if (! Schema::hasTable('reports') || Schema::hasColumn('reports', 'schedule_frequency')) {
+            return;
+        }
         Schema::table('reports', function (Blueprint $table) {
             $table->enum('schedule_frequency', ['none', 'weekly', 'monthly'])->default('none')->after('sent_at');
             $table->json('delivery_emails')->nullable()->after('schedule_frequency');

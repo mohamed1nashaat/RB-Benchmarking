@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // On a fresh database this runs before create_reports_table, which already includes these columns.
+        if (! Schema::hasTable('reports') || Schema::hasColumn('reports', 'layout')) {
+            return;
+        }
         Schema::table('reports', function (Blueprint $table) {
             $table->json('layout')->nullable()->after('sections');
             $table->string('client_name', 255)->nullable()->after('name');

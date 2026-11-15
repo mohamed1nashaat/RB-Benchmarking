@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // On a fresh database this runs before create_reports_table, which already includes these columns.
+        if (! Schema::hasTable('reports') || Schema::hasColumn('reports', 'language')) {
+            return;
+        }
         Schema::table('reports', function (Blueprint $table) {
             $table->string('language', 5)->default('en')->after('industry');
         });
