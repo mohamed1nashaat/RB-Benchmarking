@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\CampaignClassifier;
+
 use App\Events\CampaignCreated;
 use App\Traits\BelongsToTenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -116,6 +118,7 @@ class AdCampaign extends Model
         'conversion_tracking_enabled',
         'conversion_pixel_id',
         'campaign_config',
+        'manual_fields',
     ];
 
     protected $casts = [
@@ -126,6 +129,7 @@ class AdCampaign extends Model
         'sheet_mapping' => 'array',
         'pixel_config' => 'array',
         'campaign_config' => 'array',
+        'manual_fields' => 'array',
         'last_sheet_sync' => 'datetime',
     ];
 
@@ -141,17 +145,60 @@ class AdCampaign extends Model
             event(new CampaignCreated($campaign));
         });
 
-        // Auto-derive funnel_stage: name keywords first, then objective, then keep existing.
-        // Name takes priority because platform objectives (e.g. "awareness") are often set
-        // broadly while the campaign name explicitly records the funnel intent (e.g. "Traffic").
         static::saving(function (AdCampaign $campaign) {
-            if ($campaign->isDirty('objective') || $campaign->isDirty('name') || !$campaign->funnel_stage) {
-                $campaign->funnel_stage =
-                    self::funnelStageFromName($campaign->name)
-                    ?? self::funnelStageForObjective($campaign->objective)
-                    ?? $campaign->funnel_stage;
+            $locked = (array) ($campaign->manual_fields ?? []);
+
+            // Fields a person set by hand are never overwritten by a platform sync.
+            if (!$campaign->allowManualEdit && $campaign->exists) {
+                foreach ($locked as $field) {
+                    if (in_array($field, self::CLASSIFICATION_FIELDS, true) && $campaign->isDirty($field)) {
+                        $campaign->{$field} = $campaign->getOriginal($field);
+                    }
+                }
+            }
+
+            $isGoogle = $campaign->platformName() === 'google';
+
+            // Funnel: Google uses channel-aware rules (brand Search = BOF); other platforms
+            // use name keywords first, then the objective, then keep what is there.
+            if (!in_array('funnel_stage', $locked, true)
+                && ($campaign->isDirty('objective') || $campaign->isDirty('name') || $campaign->isDirty('channel_type') || !$campaign->funnel_stage)) {
+                $campaign->funnel_stage = $isGoogle
+                    ? (CampaignClassifier::googleFunnel(CampaignClassifier::googleChannel($campaign->channel_type, $campaign->name), (string) $campaign->name, $campaign->objective) ?? $campaign->funnel_stage)
+                    : (self::funnelStageFromName($campaign->name) ?? self::funnelStageForObjective($campaign->objective) ?? $campaign->funnel_stage);
+            }
+
+            // Sub-Category must be one of the account category's own sub-categories.
+            if (!in_array('sub_industry', $locked, true)
+                && (!$campaign->exists || $campaign->isDirty('sub_industry') || $campaign->isDirty('name'))) {
+                $resolved = CampaignClassifier::resolveSubCategory($campaign->sub_industry, $campaign->name, $campaign->adAccount);
+                if ($resolved !== false) {
+                    $campaign->sub_industry = $resolved;
+                }
             }
         });
+    }
+
+    /** Fields that hold a person's classification of a campaign. */
+    public const CLASSIFICATION_FIELDS = ['objective', 'funnel_stage', 'sub_industry', 'user_journey', 'target_segment', 'age_group', 'geo_targeting', 'messaging_tone', 'has_pixel_data'];
+
+    /** Set to true for an edit made by a person (lets it change locked fields). */
+    public bool $allowManualEdit = false;
+
+    /** Save a person's edit of one classification field and lock it against syncs. */
+    public function setManually(string $field, mixed $value): void
+    {
+        $locked = (array) ($this->manual_fields ?? []);
+        $empty = $value === null || $value === '';
+        $locked = $empty ? array_values(array_diff($locked, [$field])) : array_values(array_unique([...$locked, $field]));
+        $this->allowManualEdit = true;
+        $this->forceFill([$field => $empty ? null : $value, 'manual_fields' => $locked ?: null])->save();
+        $this->allowManualEdit = false;
+    }
+
+    public function platformName(): ?string
+    {
+        return $this->adAccount?->integration?->platform;
     }
 
     public function tenant(): BelongsTo

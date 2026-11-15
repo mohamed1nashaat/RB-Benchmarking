@@ -206,7 +206,8 @@ class AdAccountDetail extends Component
             $value = (bool) $value;
         }
 
-        $campaign->update([$field => $value ?: null]);
+        // A person's choice: save it and lock it so platform syncs never overwrite it.
+        $campaign->setManually($field, $field === 'has_pixel_data' ? $value : ($value ?: null));
 
         // Update local campaigns array
         foreach ($this->campaigns as &$c) {

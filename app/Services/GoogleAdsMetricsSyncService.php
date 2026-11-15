@@ -150,7 +150,8 @@ class GoogleAdsMetricsSyncService
                 'metrics.conversions, ' .
                 'metrics.conversions_value, ' .
                 'metrics.interactions, ' .
-                'campaign.advertising_channel_type ' .
+                'campaign.advertising_channel_type, ' .
+                'campaign.status ' .
                 'FROM campaign ' .
                 'WHERE segments.date BETWEEN "' . $startDateFormatted . '" AND "' . $endDateFormatted . '" ' .
                 'ORDER BY segments.date DESC, campaign.id';
@@ -212,12 +213,15 @@ class GoogleAdsMetricsSyncService
                         'impressions' => (int)($metricsRow['impressions'] ?? 0),
                         'clicks' => (int)($metricsRow['clicks'] ?? 0),
                         'spend' => $this->convertMicrosToDecimal($metricsRow['costMicros'] ?? 0),
-                        'conversions' => (int)($metricsRow['conversions'] ?? 0),
-                        'revenue' => $this->convertMicrosToDecimal($metricsRow['conversionsValue'] ?? 0),
+                        // Google reports fractional conversions (data-driven attribution): round, don't truncate.
+                        'conversions' => (int) round((float) ($metricsRow['conversions'] ?? 0)),
+                        // conversions_value is already in account currency (only cost is in micros).
+                        'revenue' => round((float) ($metricsRow['conversionsValue'] ?? 0), 2),
                         'video_views' => 0, // Not available for all campaign types
                         'interactions' => (int)($metricsRow['interactions'] ?? 0),
                         'view_through_conversions' => 0, // Not available for all campaign types
                         'channel_type' => $campaign['advertisingChannelType'] ?? null,
+                        'campaign_status' => $campaign['status'] ?? null,
                     ];
                 }
             }
@@ -278,7 +282,8 @@ class GoogleAdsMetricsSyncService
                 'metrics.conversions, ' .
                 'metrics.conversions_value, ' .
                 'metrics.interactions, ' .
-                'campaign.advertising_channel_type ' .
+                'campaign.advertising_channel_type, ' .
+                'campaign.status ' .
                 'FROM campaign ' .
                 'WHERE segments.date BETWEEN "' . $startDateFormatted . '" AND "' . $endDateFormatted . '" ' .
                 'ORDER BY segments.date DESC, campaign.id';
@@ -307,12 +312,13 @@ class GoogleAdsMetricsSyncService
                         'impressions' => (int)$metricsRow->getImpressions(),
                         'clicks' => (int)$metricsRow->getClicks(),
                         'spend' => $this->convertMicrosToDecimal($metricsRow->getCostMicros()),
-                        'conversions' => (int)$metricsRow->getConversions(),
-                        'revenue' => $this->convertMicrosToDecimal($metricsRow->getConversionsValue()),
+                        'conversions' => (int) round((float) $metricsRow->getConversions()),
+                        'revenue' => round((float) $metricsRow->getConversionsValue(), 2),
                         'video_views' => 0, // Not available for all campaign types
                         'interactions' => (int)$metricsRow->getInteractions(),
                         'view_through_conversions' => 0, // Not available for all campaign types
                         'channel_type' => $campaign->getAdvertisingChannelType(),
+                        'campaign_status' => $campaign->getStatus(),
                     ];
                 }
             }
@@ -353,18 +359,33 @@ class GoogleAdsMetricsSyncService
                     ->where('external_campaign_id', $metricRow['campaign_id'])
                     ->first();
 
+                $name = $metricRow['campaign_name'] ?? 'Deleted Campaign ' . $metricRow['campaign_id'];
+                $classified = \App\Services\CampaignClassifier::google($metricRow['channel_type'] ?? null, $name, [], $account->industry);
+                $status = $this->mapCampaignStatus($metricRow['campaign_status'] ?? null);
+
+                if ($campaign && $campaign->channel_type === 'Google') {
+                    // Earlier placeholder: fill in the real status and channel now that we know them.
+                    $campaign->update(array_filter([
+                        'status' => $status,
+                        'channel_type' => $classified['channel'],
+                        'objective' => $classified['objective'],
+                        'user_journey' => $campaign->user_journey ?: 'landing_page',
+                    ]));
+                }
+
                 if (!$campaign) {
-                    // Auto-create placeholder campaign for deleted/removed campaigns
-                    // so we can still track their historical metrics
+                    // Campaign not stored by the campaign sync yet (or removed in Google):
+                    // create it from what the metrics row tells us so its history is tracked.
                     $campaign = AdCampaign::create([
                         'tenant_id' => $account->tenant_id,
                         'ad_account_id' => $account->id,
                         'external_campaign_id' => $metricRow['campaign_id'],
-                        'name' => $metricRow['campaign_name'] ?? 'Deleted Campaign ' . $metricRow['campaign_id'],
-                        'status' => 'archived',
-                        'objective' => 'awareness',
-                        'funnel_stage' => 'TOF',
-                        'channel_type' => 'Google',
+                        'name' => $name,
+                        'status' => $status ?? 'archived',
+                        'objective' => $classified['objective'],
+                        'funnel_stage' => $classified['funnel_stage'],
+                        'channel_type' => $classified['channel'] ?? 'Google',
+                        'user_journey' => 'landing_page',
                     ]);
 
                     Log::info('Auto-created placeholder campaign for metrics', [
@@ -632,5 +653,23 @@ class GoogleAdsMetricsSyncService
             ]);
             return null;
         }
+    }
+
+    /** Google campaign status (REST string or SDK enum int) → local status; null when unknown. */
+    private function mapCampaignStatus(mixed $status): ?string
+    {
+        if ($status === null || $status === '') {
+            return null;
+        }
+        $name = is_int($status) || ctype_digit((string) $status)
+            ? ([2 => 'ENABLED', 3 => 'PAUSED', 4 => 'REMOVED'][(int) $status] ?? null)
+            : strtoupper((string) $status);
+
+        return match ($name) {
+            'ENABLED' => 'active',
+            'PAUSED' => 'paused',
+            'REMOVED' => 'archived',
+            default => null,
+        };
     }
 }

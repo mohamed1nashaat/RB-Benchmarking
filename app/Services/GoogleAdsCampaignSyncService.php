@@ -292,9 +292,14 @@ class GoogleAdsCampaignSyncService
 
         try {
             foreach ($campaigns as $campaignData) {
-                $objective = $this->determineObjective($campaignData);
-                $funnelStage = AdCampaign::funnelStageForObjective($objective);
-                $channelType = $campaignData['channel_type'];
+                // Agency classification from channel + name (brand Search = BOF, PMax/Shopping = sales…).
+                $classified = \App\Services\CampaignClassifier::google(
+                    $campaignData['channel_type'], $campaignData['name'],
+                    $campaignData['optimization_goals'] ?? [], $account->industry
+                );
+                $objective = $classified['objective'] ?? $this->determineObjective($campaignData);
+                $funnelStage = $classified['funnel_stage'] ?? AdCampaign::funnelStageForObjective($objective);
+                $channelType = $classified['channel'] ?? $campaignData['channel_type'];
 
                 // Try to auto-detect category from campaign name and account industry
                 $accountIndustry = $account->industry;
