@@ -30,12 +30,20 @@ class GoogleAdsInsightsService
     /** @return array<string, array{rows: array, error: ?string}> */
     public function forCampaign(AdCampaign $campaign, string $start, string $end, bool $fresh = false): array
     {
-        $key = "gads:insights:{$campaign->id}:{$start}:{$end}";
-        if ($fresh) {
-            Cache::forget($key);
+        // Bump the version whenever the queries change, so no stale result is served.
+        $key = "gads:insights:v2:{$campaign->id}:{$start}:{$end}";
+        if (! $fresh && is_array($cached = Cache::get($key))) {
+            return $cached;
         }
 
-        return Cache::remember($key, now()->addHours(6), fn () => $this->fetch($campaign, $start, $end));
+        $data = $this->fetch($campaign, $start, $end);
+        // Keep good results for 6 hours; anything with an unexpected query error only briefly,
+        // so a fix or a temporary Google problem shows up again within minutes.
+        $expected = ['Not available for this campaign type.', 'This Google Ads account is cancelled or not enabled, so Google no longer returns detail for it.', 'The connected Google login does not have access to this account.'];
+        $unexpected = collect($data)->contains(fn ($section) => $section['error'] && ! in_array($section['error'], $expected, true));
+        Cache::put($key, $data, $unexpected ? now()->addMinutes(10) : now()->addHours(6));
+
+        return $data;
     }
 
     private function fetch(AdCampaign $campaign, string $start, string $end): array
