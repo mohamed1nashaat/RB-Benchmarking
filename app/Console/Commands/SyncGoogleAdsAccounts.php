@@ -89,9 +89,8 @@ class SyncGoogleAdsAccounts extends Command
 
         foreach ($apiAccounts as $account) {
             try {
-                $existing = AdAccount::where('integration_id', $integration->id)
-                    ->where('external_account_id', $account['id'])
-                    ->first();
+                // Reuse the account even if it was synced under an earlier connection.
+                $existing = AdAccount::findForSync($integration, (string) $account['id']);
 
                 $industry = $this->industryDetectionService->detectIndustry($account['name'] ?? '');
 

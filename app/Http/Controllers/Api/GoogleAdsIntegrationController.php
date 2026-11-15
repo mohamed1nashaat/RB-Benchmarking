@@ -487,9 +487,8 @@ class GoogleAdsIntegrationController extends Controller
                     'parent_manager_id' => $account['parent_manager_id'] ?? null,
                 ];
 
-                $existing = AdAccount::where('integration_id', $integration->id)
-                    ->where('external_account_id', $account['id'])
-                    ->first();
+                // Reuse the account even if it was synced under an earlier connection.
+                $existing = AdAccount::findForSync($integration, (string) $account['id']);
 
                 if ($existing) {
                     // Update but preserve tenant_id assignment

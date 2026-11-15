@@ -127,4 +127,31 @@ class AdAccount extends Model
         // New account — default to the integration's tenant.
         return $fallbackTenantId;
     }
+
+    /**
+     * Find the stored account a platform sync should update.
+     *
+     * Looks first on this connection, then for the same platform account under any
+     * other connection of the same platform (e.g. after Google was reconnected) and
+     * moves that row onto this connection, so a reconnect never creates a second copy.
+     */
+    public static function findForSync(Integration $integration, string $externalAccountId): ?self
+    {
+        $query = static::withoutGlobalScope(TenantScope::class)->where('external_account_id', $externalAccountId);
+
+        $same = (clone $query)->where('integration_id', $integration->id)->first();
+        if ($same) {
+            return $same;
+        }
+
+        $other = (clone $query)
+            ->whereHas('integration', fn ($q) => $q->where('platform', $integration->platform))
+            ->orderByDesc('updated_at')
+            ->first();
+        if ($other) {
+            $other->update(['integration_id' => $integration->id]);
+        }
+
+        return $other;
+    }
 }
