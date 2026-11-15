@@ -362,6 +362,11 @@
             </div>
         </div>
 
+        {{-- Google Ads detail (search terms, keywords, impression share…) --}}
+        @if(($adAccount['platform'] ?? null) === 'google')
+            @include('livewire.pages.campaign-metrics.google-insights')
+        @endif
+
         {{-- Daily Performance Chart --}}
         @if(!empty($dailyData))
             <div class="card p-6" wire:ignore>

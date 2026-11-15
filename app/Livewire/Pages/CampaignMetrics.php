@@ -32,6 +32,11 @@ class CampaignMetrics extends Component
     public bool $loading = true;
     public string $error = '';
 
+    // Google Ads detail (fetched live, cached server-side; never stored in the Livewire payload)
+    public bool $insightsRequested = false;
+    public string $insightsTab = 'overview';
+    public bool $insightsFresh = false;
+
     protected CurrencyConversionService $currencyService;
 
     public function boot(CurrencyConversionService $currencyService): void
@@ -239,9 +244,57 @@ class CampaignMetrics extends Component
             || ($this->metrics['clicks'] ?? 0) > 0;
     }
 
+    public function loadInsights(): void
+    {
+        $this->insightsRequested = true;
+    }
+
+    public function refreshInsights(): void
+    {
+        $this->insightsRequested = true;
+        $this->insightsFresh = true;
+    }
+
+    public function setInsightsTab(string $tab): void
+    {
+        if (in_array($tab, ['overview', 'search', 'keywords', 'ads', 'when_where', 'conversions', 'video'], true)) {
+            $this->insightsTab = $tab;
+        }
+    }
+
+    /** Date range for the Google detail: the filter if set, else the campaign's own data span. */
+    private function insightsRange(): array
+    {
+        if ($this->filterStartDate && $this->filterEndDate) {
+            return [$this->filterStartDate, $this->filterEndDate];
+        }
+        $span = AdMetric::where('ad_campaign_id', $this->campaignId)->selectRaw('min(date) mn, max(date) mx')->first();
+        $end = $span?->mx ? min((string) $span->mx, now()->subDay()->toDateString()) : now()->subDay()->toDateString();
+        $start = $span?->mn ? max((string) $span->mn, \Carbon\Carbon::parse($end)->subYear()->addDay()->toDateString()) : now()->subDays(30)->toDateString();
+
+        return [substr($start, 0, 10), substr($end, 0, 10)];
+    }
+
+    private function googleInsights(): ?array
+    {
+        if (!$this->insightsRequested || ($this->adAccount['platform'] ?? null) !== 'google') {
+            return null;
+        }
+        $campaign = AdCampaign::with('adAccount.integration')->find($this->campaignId);
+        if (!$campaign) {
+            return null;
+        }
+        [$start, $end] = $this->insightsRange();
+        $data = app(\App\Services\GoogleAdsInsightsService::class)->forCampaign($campaign, $start, $end, $this->insightsFresh);
+        $this->insightsFresh = false;
+
+        return ['range' => [$start, $end], 'data' => $data];
+    }
+
     public function render()
     {
-        return view('livewire.pages.campaign-metrics')
-            ->layout('layouts.app');
+        return view('livewire.pages.campaign-metrics', [
+            'googleInsights' => $this->googleInsights(),
+        ])->layout('layouts.app');
     }
 }
