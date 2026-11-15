@@ -71,21 +71,16 @@
     {{-- Permission Denied Warning Banner (admin only) --}}
     @if($isAdmin)
         @php
-            $permissionDeniedCount = $accounts->getCollection()->where('status', 'permission_denied')->count();
+            // Real total (not just this page). Accounts closed in Google are marked "canceled" by the
+            // daily access re-check, so only genuine access problems are counted here.
+            $permissionDeniedCount = \App\Models\AdAccount::where('status', 'permission_denied')->count();
         @endphp
-        @if($permissionDeniedCount > 0 && empty($selectedAccounts))
-            <div class="rounded-xl border border-amber-500/30 bg-amber-500/15 p-4">
-                <div class="flex">
-                    <div class="flex-shrink-0">
-                        <x-heroicon-s-exclamation-triangle class="h-5 w-5 text-amber-400" />
-                    </div>
-                    <div class="ms-3">
-                        <h3 class="text-sm font-medium text-amber-400">{{ __('pages.ad_accounts.google_ads_access_denied', ['count' => $permissionDeniedCount]) }}</h3>
-                        <p class="mt-1 text-sm text-amber-400/80">
-                            {{ __('pages.ad_accounts.permission_denied_help') }}
-                        </p>
-                    </div>
-                </div>
+        @if($permissionDeniedCount > 0 && empty($selectedAccounts) && $filterStatus !== 'permission_denied')
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs">
+                <x-heroicon-s-exclamation-triangle class="h-4 w-4 text-amber-400 shrink-0" />
+                <span class="text-amber-300 font-medium">{{ trans_choice(':count Google Ads account has lost access|:count Google Ads accounts have lost access', $permissionDeniedCount, ['count' => $permissionDeniedCount]) }}</span>
+                <span class="text-amber-400/70">Re-checked automatically every day.</span>
+                <button type="button" wire:click="$set('filterStatus', 'permission_denied')" class="ms-auto text-amber-300 hover:text-amber-200 underline underline-offset-2">Show them</button>
             </div>
         @endif
 
@@ -265,7 +260,12 @@
                 </div>
                 <div class="min-w-0 flex-1">
                     <div class="kpi-label">{{ __('labels.total_spend') }}</div>
-                    <div class="kpi-value">SR {{ number_format($totalSpend, 2) }}</div>
+                    @php
+                        $spendShort = $totalSpend >= 1_000_000_000 ? number_format($totalSpend / 1_000_000_000, 2).'B'
+                            : ($totalSpend >= 1_000_000 ? number_format($totalSpend / 1_000_000, 2).'M'
+                            : ($totalSpend >= 10_000 ? number_format($totalSpend / 1_000, 1).'K' : number_format($totalSpend, 2)));
+                    @endphp
+                    <div class="kpi-value !text-2xl whitespace-nowrap" title="SR {{ number_format($totalSpend, 2) }}">SR {{ $spendShort }}</div>
                 </div>
             </div>
             <div class="mt-3 text-xs text-gray-500">
@@ -429,19 +429,7 @@
                             </td>
 
                             <td>
-                                @php
-                                    $platformClass = match($account->platform_name) {
-                                        'facebook' => 'bg-brand-500/15 text-brand-400',
-                                        'google' => 'bg-green-500/15 text-green-400',
-                                        'tiktok' => 'badge-neutral',
-                                        'linkedin' => 'bg-brand-500/15 text-brand-400',
-                                        'snapchat' => 'bg-amber-500/15 text-amber-400',
-                                        default => 'badge-neutral',
-                                    };
-                                @endphp
-                                <span class="inline-flex items-center rounded-full text-[11px] font-semibold uppercase tracking-wide px-2 py-0.5 capitalize {{ $platformClass }}">
-                                    {{ $account->platform_name }}
-                                </span>
+                                <x-platform-icon :platform="$account->platform_name" size="h-5 w-5" class="h-8 w-8 rounded-lg bg-white/5 border border-white/8" />
                             </td>
 
                             <td>
