@@ -47,6 +47,9 @@ class CalculatorForecastService
         // No platform sends likes/comments/shares yet, so engagement is measured as clicks and swipe-ups on engagement campaigns.
         'engagement' => ['clicks', 100, 'Engagements', 0.02, ['engagement']],
         'page_likes' => ['clicks', 100, 'Engagements', 0.02, ['engagement']],
+        // Each platform's standard short view (see App\Support\VideoViews), from campaigns bought for reach or
+        // engagement: lead and sales campaigns pay for the lead, so their cost per view means nothing.
+        'video_views' => ['video_views', 1000, 'Video views', 0.001, ['engagement', 'awareness']],
         'awareness' => ['impressions', 10000, 'Impressions', 0.0005, null],
         'reach' => ['impressions', 10000, 'Impressions', 0.0005, null],
         'impressions' => ['impressions', 10000, 'Impressions', 0.0005, null],
@@ -102,11 +105,6 @@ class CalculatorForecastService
     /** Load campaigns, decide which count, and build per-platform cost distributions and ratios. */
     private function model(string $industry, string $objective, array $filters, int $months = self::WINDOW_MONTHS): array
     {
-        if ($objective === 'video_views') {
-            // The syncs store different things as "video views" (Meta: 100% watched, Snapchat: 25% or 2-second views,
-            // TikTok/Google: mostly nothing), so a total across them would mean nothing.
-            throw new \RuntimeException('Video view forecasts are not available yet: each platform reports views differently (Meta counts only fully watched videos, Snapchat 25% views, TikTok and Google mostly none), so there is no comparable cost per view yet. Use Awareness / Reach to plan impressions instead.');
-        }
         if (! self::supports($objective)) {
             throw new \RuntimeException('Forecasts for this objective are not available yet: there is no reliable data for it in your accounts.');
         }
@@ -309,6 +307,7 @@ class CalculatorForecastService
         $notes = array_values(array_filter([
             $model['months'] !== self::WINDOW_MONTHS ? 'There were no usable campaigns for this in the last 12 months, so this looks back 3 years. Costs may have changed since.' : null,
             $model['field'] === 'clicks' && $model['label'] === 'Engagements' ? 'Engagements are clicks and swipe-ups on your engagement campaigns: likes, comments and shares are not synced from the platforms yet.' : null,
+            $model['field'] === 'video_views' ? "A view is each platform's standard short view: Meta 3 seconds, Snapchat and TikTok 2 seconds, YouTube 30 seconds (or the whole ad). Only reach and engagement campaigns count." : null,
         ]));
 
         return [

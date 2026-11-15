@@ -206,7 +206,7 @@ class BackfillTikTokMetrics extends Command
                 'report_type' => 'BASIC',
                 'data_level' => 'AUCTION_CAMPAIGN',
                 'dimensions' => '["stat_time_day", "campaign_id"]',  // Include campaign_id to get per-campaign data
-                'metrics' => '["spend","impressions","clicks","reach","cpc","cpm","ctr","frequency"]',
+                'metrics' => '["spend","impressions","clicks","reach","cpc","cpm","ctr","frequency","video_watched_2s"]',
                 'start_date' => $chunkStartStr,
                 'end_date' => $chunkEndStr,
                 'page_size' => 1000,
@@ -268,7 +268,7 @@ class BackfillTikTokMetrics extends Command
                         'conversions' => 0,
                         'revenue' => 0,
                         'reach' => intval($metrics['reach'] ?? 0),
-                        'video_views' => 0,
+                        'video_views' => \App\Support\VideoViews::tiktok($metrics), // 2-second views
                         'leads' => 0,
                         'checksum' => $checksum,
                     ]

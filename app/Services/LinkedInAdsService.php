@@ -764,7 +764,7 @@ class LinkedInAdsService
             $url .= '&' . $filter;
 
             // Add metrics fields (dateRange is required for daily granularity to get the date of each metric)
-            $url .= '&fields=impressions,clicks,costInLocalCurrency,externalWebsiteConversions,oneClickLeads,dateRange';
+            $url .= '&fields=impressions,clicks,costInLocalCurrency,externalWebsiteConversions,oneClickLeads,videoViews,dateRange';
 
             Log::info('LinkedIn API Request', ['url' => $url, 'campaign_id' => $campaign->external_campaign_id]);
 
@@ -858,7 +858,7 @@ class LinkedInAdsService
                 'sessions' => 0, // LinkedIn doesn't provide session data
                 'atc' => 0,
                 'reach' => 0, // LinkedIn doesn't provide reach in basic metrics
-                'video_views' => 0,
+                'video_views' => (int) ($metrics['videoViews'] ?? 0), // 2-second views, 50% on screen
                 'checksum' => $checksum,
             ];
 
@@ -919,7 +919,7 @@ class LinkedInAdsService
             'sessions' => 0, // LinkedIn doesn't provide session data
             'atc' => 0,
             'reach' => 0, // LinkedIn doesn't provide reach in basic metrics
-            'video_views' => 0,
+            'video_views' => (int) ($metricsData['videoViews'] ?? 0), // 2-second views, 50% on screen
             'checksum' => $checksum,
         ];
 

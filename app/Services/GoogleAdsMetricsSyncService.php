@@ -150,6 +150,7 @@ class GoogleAdsMetricsSyncService
                 'metrics.conversions, ' .
                 'metrics.conversions_value, ' .
                 'metrics.interactions, ' .
+                'metrics.video_trueview_views, ' .
                 'campaign.advertising_channel_type, ' .
                 'campaign.status ' .
                 'FROM campaign ' .
@@ -217,7 +218,7 @@ class GoogleAdsMetricsSyncService
                         'conversions' => (int) round((float) ($metricsRow['conversions'] ?? 0)),
                         // conversions_value is already in account currency (only cost is in micros).
                         'revenue' => round((float) ($metricsRow['conversionsValue'] ?? 0), 2),
-                        'video_views' => 0, // Not available for all campaign types
+                        'video_views' => (int) ($metricsRow['videoTrueviewViews'] ?? 0), // YouTube views; 0 for non-video campaigns
                         'interactions' => (int)($metricsRow['interactions'] ?? 0),
                         'view_through_conversions' => 0, // Not available for all campaign types
                         'channel_type' => $campaign['advertisingChannelType'] ?? null,
@@ -282,6 +283,7 @@ class GoogleAdsMetricsSyncService
                 'metrics.conversions, ' .
                 'metrics.conversions_value, ' .
                 'metrics.interactions, ' .
+                'metrics.video_trueview_views, ' .
                 'campaign.advertising_channel_type, ' .
                 'campaign.status ' .
                 'FROM campaign ' .
@@ -314,7 +316,7 @@ class GoogleAdsMetricsSyncService
                         'spend' => $this->convertMicrosToDecimal($metricsRow->getCostMicros()),
                         'conversions' => (int) round((float) $metricsRow->getConversions()),
                         'revenue' => round((float) $metricsRow->getConversionsValue(), 2),
-                        'video_views' => 0, // Not available for all campaign types
+                        'video_views' => (int) $metricsRow->getVideoTrueviewViews(), // YouTube views; 0 for non-video campaigns
                         'interactions' => (int)$metricsRow->getInteractions(),
                         'view_through_conversions' => 0, // Not available for all campaign types
                         'channel_type' => $campaign->getAdvertisingChannelType(),

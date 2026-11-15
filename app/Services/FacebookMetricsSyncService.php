@@ -106,7 +106,6 @@ class FacebookMetricsSyncService
                 'spend',
                 'actions', // Contains conversions, leads, purchases, etc.
                 'action_values', // Revenue data
-                'video_p100_watched_actions', // Video views
                 'cost_per_action_type'
             ]),
             'limit' => 100
@@ -129,7 +128,22 @@ class FacebookMetricsSyncService
         }
 
         $data = $response->json();
-        return $data['data'] ?? [];
+        $rows = $data['data'] ?? [];
+
+        // Daily rows come 100 per page: follow the pages, or a long range only gets its first 100 days.
+        $next = $data['paging']['next'] ?? null;
+        $pages = 1;
+        while ($next && $pages < 60) {
+            $page = Http::get($next);
+            if (!$page->successful()) {
+                throw new \Exception('Facebook API request failed on page '.($pages + 1).': '.$page->body());
+            }
+            $rows = array_merge($rows, $page->json('data') ?? []);
+            $next = $page->json('paging.next');
+            $pages++;
+        }
+
+        return $rows;
     }
 
     /**
@@ -186,7 +200,7 @@ class FacebookMetricsSyncService
                         // Revenue
                         'revenue' => $actionValues['purchase_value'] ?? 0,
                         // Video metrics
-                        'video_views' => $this->parseVideoViews($dayMetric['video_p100_watched_actions'] ?? []),
+                        'video_views' => \App\Support\VideoViews::meta($dayMetric['actions'] ?? []), // 3-second views
                         // Calculated metrics
                         'cost_per_result' => $this->calculateCostPerResult($dayMetric['cost_per_action_type'] ?? [])
                     ]
@@ -306,20 +320,6 @@ class FacebookMetricsSyncService
         }
 
         return $result;
-    }
-
-    /**
-     * Parse video completion views (100% watched)
-     */
-    private function parseVideoViews(array $videoActions): int
-    {
-        $totalViews = 0;
-
-        foreach ($videoActions as $action) {
-            $totalViews += (int) ($action['value'] ?? 0);
-        }
-
-        return $totalViews;
     }
 
     /**

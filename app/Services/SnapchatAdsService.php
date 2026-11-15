@@ -422,7 +422,7 @@ class SnapchatAdsService
                             ->timeout(30)
                             ->get(self::BASE_URL . '/' . self::SNAPCHAT_API_VERSION . "/campaigns/{$task['campaign_id']}/stats", [
                                 'granularity' => 'DAY',
-                                'fields' => 'impressions,swipes,spend,quartile_1,quartile_2,quartile_3,view_completion,saves,shares,story_opens,story_completes,conversion_purchases,conversion_purchases_value,conversion_add_cart,conversion_sign_ups',
+                                'fields' => 'impressions,swipes,spend,video_views,quartile_1,quartile_2,quartile_3,view_completion,saves,shares,story_opens,story_completes,conversion_purchases,conversion_purchases_value,conversion_add_cart,conversion_sign_ups',
                                 'start_time' => $task['start_time'],
                                 'end_time' => $task['end_time']
                             ]);
@@ -458,7 +458,7 @@ class SnapchatAdsService
                         ->timeout(30)
                         ->get(self::BASE_URL . '/' . self::SNAPCHAT_API_VERSION . "/campaigns/{$task['campaign_id']}/stats", [
                             'granularity' => 'DAY',
-                            'fields' => 'impressions,swipes,spend,quartile_1,quartile_2,quartile_3,view_completion,saves,shares,story_opens,story_completes,conversion_purchases,conversion_purchases_value,conversion_add_cart,conversion_sign_ups',
+                            'fields' => 'impressions,swipes,spend,video_views,quartile_1,quartile_2,quartile_3,view_completion,saves,shares,story_opens,story_completes,conversion_purchases,conversion_purchases_value,conversion_add_cart,conversion_sign_ups',
                             'start_time' => $task['start_time'],
                             'end_time' => $task['end_time']
                         ]);
@@ -517,7 +517,7 @@ class SnapchatAdsService
                         'swipes' => $totals['swipes'] ?? 0,
                         'spend_micro' => $totals['spend'] ?? 0,
                         'spend' => ($totals['spend'] ?? 0) / 1000000,
-                        'video_views' => $totals['quartile_1'] ?? 0,
+                        'video_views' => $totals['video_views'] ?? 0, // 2-second views or swipe-ups
                         'video_views_25' => $totals['quartile_1'] ?? 0,
                         'video_views_50' => $totals['quartile_2'] ?? 0,
                         'video_views_75' => $totals['quartile_3'] ?? 0,
@@ -555,7 +555,7 @@ class SnapchatAdsService
                         ->timeout(30)
                         ->get(self::BASE_URL . '/' . self::SNAPCHAT_API_VERSION . "/campaigns/{$campaignId}/stats", [
                             'granularity' => 'TOTAL',
-                            'fields' => 'impressions,swipes,spend,quartile_1,quartile_2,quartile_3,view_completion,saves,shares,story_opens,story_completes,conversion_purchases,conversion_purchases_value,conversion_add_cart,conversion_sign_ups',
+                            'fields' => 'impressions,swipes,spend,video_views,quartile_1,quartile_2,quartile_3,view_completion,saves,shares,story_opens,story_completes,conversion_purchases,conversion_purchases_value,conversion_add_cart,conversion_sign_ups',
                             'start_time' => \Carbon\Carbon::parse($startDate, $timezone)->startOfDay()->toIso8601String(),
                             'end_time' => \Carbon\Carbon::parse($endDate, $timezone)->addDay()->startOfDay()->toIso8601String()
                         ]);
@@ -581,7 +581,7 @@ class SnapchatAdsService
                                     'swipes' => $stats['swipes'] ?? 0,
                                     'spend_micro' => $stats['spend'] ?? 0,
                                     'spend' => ($stats['spend'] ?? 0) / 1000000,
-                                    'video_views' => $stats['quartile_1'] ?? 0,
+                                    'video_views' => $stats['video_views'] ?? 0, // 2-second views or swipe-ups
                                     'saves' => $stats['saves'] ?? 0,
                                     'shares' => $stats['shares'] ?? 0,
                                     'purchases' => $stats['conversion_purchases'] ?? 0,

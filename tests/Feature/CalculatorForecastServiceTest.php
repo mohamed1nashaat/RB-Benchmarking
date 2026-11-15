@@ -29,14 +29,14 @@ class CalculatorForecastServiceTest extends TestCase
     }
 
     /** One campaign: SAR `spend`, `leads` leads, 10% of clicks become leads, 1% CTR. */
-    private function campaign(string $platform, float $spend, int $leads, string $objective = 'leads', ?string $date = null): void
+    private function campaign(string $platform, float $spend, int $leads, string $objective = 'leads', ?string $date = null, int $views = 0): void
     {
         $acc = $this->account($platform);
         $c = AdCampaign::factory()->create(['ad_account_id' => $acc->id, 'tenant_id' => $acc->tenant_id, 'objective' => $objective, 'status' => 'active']);
         AdMetric::factory()->create([
             'ad_account_id' => $acc->id, 'ad_campaign_id' => $c->id, 'date' => $date ?? now()->subDays(10)->toDateString(), 'platform' => $platform,
             'spend' => $spend, 'clicks' => $leads * 10, 'impressions' => $leads * 1000, 'leads' => $leads, 'conversions' => $leads,
-            'blended_leads' => 0, 'instant_leads' => 0,
+            'blended_leads' => 0, 'instant_leads' => 0, 'video_views' => $views,
         ]);
     }
 
@@ -85,10 +85,16 @@ class CalculatorForecastServiceTest extends TestCase
         app(CalculatorForecastService::class)->expectedResults(10000, 'real_estate', 'leads');
     }
 
-    public function test_video_views_explain_why_they_are_unavailable(): void
+    public function test_video_views_come_from_reach_and_engagement_campaigns(): void
     {
-        $this->expectExceptionMessage('each platform reports views differently');
-        app(CalculatorForecastService::class)->expectedResults(10000, 'real_estate', 'video_views');
+        $this->campaign('facebook', 1000, 50, 'awareness', null, 20000); // SAR 0.05 per view
+        $this->campaign('facebook', 1000, 50, 'leads', null, 90000);     // lead campaign: its views are a side effect
+
+        $r = app(CalculatorForecastService::class)->expectedResults(1000, 'real_estate', 'video_views');
+        $this->assertSame(20000.0, $r['predictions']['average']['primary_result']['value']);
+        $this->assertSame(1, $r['benchmark_info']['data_points']);
+        $this->assertSame(50000.0, $r['predictions']['average']['impressions']['value']); // views ÷ view rate (20k of 50k impressions)
+        $this->assertStringContainsString('3 seconds', implode(' ', $r['benchmark_info']['notes']));
     }
 
     public function test_engagement_uses_clicks_of_engagement_campaigns(): void

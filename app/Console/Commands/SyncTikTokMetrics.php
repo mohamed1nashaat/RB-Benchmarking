@@ -313,7 +313,7 @@ class SyncTikTokMetrics extends Command
                             'revenue' => floatval($metrics['complete_payment'] ?? 0),
                             'purchases' => intval($metrics['conversion'] ?? 0),
                             'reach' => intval($metrics['reach'] ?? 0),
-                            'video_views' => intval($metrics['video_play_actions'] ?? $metrics['video_watched_2s'] ?? 0),
+                            'video_views' => \App\Support\VideoViews::tiktok($metrics), // 2-second views, not plays
                             'leads' => ($campaign->objective === 'leads') ? intval($metrics['result'] ?? 0) : 0,
                             'atc' => intval($metrics['app_event_add_to_cart'] ?? 0),
                             'checksum' => $checksum,

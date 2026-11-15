@@ -211,7 +211,7 @@ class SyncFacebookMetrics extends Command
                     'until' => $endDate->format('Y-m-d')
                 ]),
                 'time_increment' => 1, // Daily data
-                'fields' => 'spend,impressions,reach,clicks,actions,action_values,unique_clicks,video_p100_watched_actions,cpm,cpc,ctr,frequency',
+                'fields' => 'spend,impressions,reach,clicks,actions,action_values,unique_clicks,cpm,cpc,ctr,frequency',
                 'limit' => 100,
             ];
 
@@ -356,7 +356,7 @@ class SyncFacebookMetrics extends Command
                         'impressions' => intval($insight['impressions'] ?? 0),
                         'reach' => intval($insight['reach'] ?? 0),
                         'clicks' => intval($insight['clicks'] ?? 0),
-                        'video_views' => $this->extractVideoViews($insight['video_p100_watched_actions'] ?? []),
+                        'video_views' => \App\Support\VideoViews::meta($insight['actions'] ?? []), // 3-second views
                         'conversions' => $totalConversions,
                         'leads' => $leads,
                         'purchases' => $purchases,
@@ -384,14 +384,5 @@ class SyncFacebookMetrics extends Command
             $this->error("Error syncing metrics for campaign {$campaign->name}: " . $e->getMessage());
             return 0;
         }
-    }
-
-    private function extractVideoViews(array $videoActions): int
-    {
-        $total = 0;
-        foreach ($videoActions as $action) {
-            $total += intval($action['value'] ?? 0);
-        }
-        return $total;
     }
 }
