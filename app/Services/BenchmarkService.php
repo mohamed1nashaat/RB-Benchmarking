@@ -176,6 +176,12 @@ class BenchmarkService
         return $map;
     }
 
+    /** Per-account totals and rates (SAR) for the calculator forecast, with the same filters as benchmarks. */
+    public function accountAggregatesForForecast(string $dateFrom, string $dateTo, array $filters = []): array
+    {
+        return $this->loadAccountAggregates($dateFrom, $dateTo, $filters);
+    }
+
     /**
      * Load aggregated sub-rows via SQL GROUP BY with campaign joins.
      * Two-step: aggregate per account per combo, then re-aggregate by group/combo in PHP.

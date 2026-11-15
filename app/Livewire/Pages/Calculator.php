@@ -127,16 +127,18 @@ class Calculator extends Component
             }
 
             $service = app(BenchmarkService::class);
+            // Forecasts come from your own accounts' cost per result (median / 25th / 75th percentile).
+            $forecast = app(\App\Services\CalculatorForecastService::class);
 
             if ($this->calculationMode === 'target_to_budget') {
-                $this->result = $service->calculateRequiredBudget(
+                $this->result = $forecast->requiredBudget(
                     (float) $this->targetResults,
                     $this->industry,
                     $this->objective,
                     $filters
                 );
             } else {
-                $this->result = $service->calculateExpectedResults(
+                $this->result = $forecast->expectedResults(
                     (float) $this->monthlyBudget,
                     $this->industry,
                     $this->objective,
@@ -221,18 +223,29 @@ class Calculator extends Component
             };
         }
 
-        $service = app(BenchmarkService::class);
+        $forecast = app(\App\Services\CalculatorForecastService::class);
         $plan = [];
+
+        // Each funnel stage is measured by its own job: top = impressions, middle = website
+        // visits, bottom = the chosen result. (Measuring awareness spend in leads made the
+        // plan's total disagree with the headline forecast.)
+        $lowerFunnel = ['leads', 'messages', 'calls', 'sales', 'conversions', 'catalog_sales', 'app_installs', 'app_events'];
+        $singleStage = count($allocation) === 1;
 
         foreach ($allocation as $stage => $percentage) {
             $stageBudget = $budget * ($percentage / 100);
             $stageFilters = array_merge($filters, ['funnel_stage' => [$stage]]);
+            $stageObjective = $singleStage ? $objective : match ($stage) {
+                'TOF' => 'awareness',
+                'MOF' => 'traffic',
+                default => in_array($objective, $lowerFunnel, true) ? $objective : 'traffic',
+            };
 
             try {
-                $prediction = $service->calculateExpectedResults(
+                $prediction = $forecast->expectedResults(
                     $stageBudget,
                     $industry,
-                    $objective,
+                    $stageObjective,
                     $stageFilters
                 );
                 $average = $prediction['predictions']['average'] ?? [];
@@ -244,7 +257,7 @@ class Calculator extends Component
                     'impressions' => $average['impressions']['value'] ?? 0,
                     'clicks' => $average['clicks']['value'] ?? 0,
                     'primary_result' => $average['primary_result']['value'] ?? 0,
-                    'primary_label' => $average['primary_result']['label'] ?? $this->getObjectivePrimaryLabel($objective),
+                    'primary_label' => $average['primary_result']['label'] ?? $this->getObjectivePrimaryLabel($stageObjective),
                     'cost_per_result' => $average['cost_per_result']['cost_per_conversion'] ?? null,
                 ];
             } catch (\Throwable $e) {
@@ -256,7 +269,7 @@ class Calculator extends Component
                     'impressions' => 0,
                     'clicks' => 0,
                     'primary_result' => 0,
-                    'primary_label' => $this->getObjectivePrimaryLabel($objective),
+                    'primary_label' => $this->getObjectivePrimaryLabel($stageObjective),
                     'cost_per_result' => null,
                 ];
             }

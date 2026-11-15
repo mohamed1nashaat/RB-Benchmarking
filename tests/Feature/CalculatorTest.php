@@ -111,7 +111,8 @@ class CalculatorTest extends TestCase
 
         $component = Livewire::actingAs($user)
             ->test(Calculator::class)
-            ->set('industry', 'retail')
+            ->set('viewMode', 'advanced')
+            ->set('industry', 'e_commerce_retail')
             ->set('objective', 'leads')
             ->set('monthlyBudget', 10000)
             ->call('calculate')
@@ -133,7 +134,7 @@ class CalculatorTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(Calculator::class)
-            ->set('industry', 'retail')
+            ->set('industry', 'e_commerce_retail')
             ->set('objective', 'leads')
             ->set('monthlyBudget', 0)
             ->call('calculate')
@@ -147,7 +148,7 @@ class CalculatorTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(Calculator::class)
-            ->set('industry', 'technology')
+            ->set('industry', 'telecommunications')
             ->set('objective', 'leads')
             ->set('monthlyBudget', 10000)
             ->call('calculate')
@@ -162,7 +163,7 @@ class CalculatorTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(Calculator::class)
-            ->set('industry', 'retail')
+            ->set('industry', 'e_commerce_retail')
             ->set('objective', 'leads')
             ->set('platform', ['facebook'])
             ->set('country', 'Saudi Arabia')
@@ -214,7 +215,7 @@ class CalculatorTest extends TestCase
         Livewire::actingAs($user)
             ->test(Calculator::class)
             ->set('calculationMode', 'target_to_budget')
-            ->set('industry', 'retail')
+            ->set('industry', 'e_commerce_retail')
             ->set('objective', 'leads')
             ->set('targetResults', 100)
             ->call('calculate')
@@ -233,7 +234,7 @@ class CalculatorTest extends TestCase
         Livewire::actingAs($user)
             ->test(Calculator::class)
             ->set('calculationMode', 'target_to_budget')
-            ->set('industry', 'retail')
+            ->set('industry', 'e_commerce_retail')
             ->set('objective', 'leads')
             ->set('targetResults', 0)
             ->call('calculate')
@@ -247,7 +248,7 @@ class CalculatorTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(Calculator::class)
-            ->set('industry', 'retail')
+            ->set('industry', 'e_commerce_retail')
             ->set('objective', 'leads')
             ->set('monthlyBudget', 10000)
             ->call('calculate')
@@ -263,7 +264,7 @@ class CalculatorTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(Calculator::class)
-            ->set('industry', 'retail')
+            ->set('industry', 'e_commerce_retail')
             ->set('objective', 'leads')
             ->set('monthlyBudget', 10000)
             ->call('calculate')

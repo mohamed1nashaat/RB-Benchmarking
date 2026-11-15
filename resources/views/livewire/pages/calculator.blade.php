@@ -258,34 +258,24 @@
 
                         @endif
 
-                        {{-- Data Quality Warning (simple mode) --}}
+                        {{-- Evidence: what this forecast is based on --}}
                         @if(!empty($result['benchmark_info']))
                             @php
-                                $sqDataPoints = $result['benchmark_info']['data_points'] ?? 0;
-                                $sqConvPoints = $result['benchmark_info']['conversion_data_points'] ?? 0;
-                                $sqObjFiltered = $result['benchmark_info']['objective_filtered'] ?? false;
-                                $sqCheck = $sqConvPoints > 0 ? $sqConvPoints : $sqDataPoints;
-                                $sqLowData = $sqCheck > 0 && $sqCheck < 5;
+                                $bi = $result['benchmark_info'];
+                                $conf = $bi['confidence'] ?? 'low';
+                                $platformNames = ['facebook' => 'Meta', 'google' => 'Google', 'tiktok' => 'TikTok', 'snapchat' => 'Snapchat', 'linkedin' => 'LinkedIn'];
+                                $plats = collect($bi['platforms'] ?? [])->map(fn ($p) => $platformNames[$p] ?? ucfirst($p))->implode(', ');
                             @endphp
-                            @if($sqObjFiltered || $sqLowData)
-                                <div class="rounded-lg border px-4 py-3 flex items-start gap-3
-                                    {{ $sqLowData ? 'bg-amber-500/8 border-amber-500/20' : 'bg-brand-500/8 border-brand-500/20' }}">
-                                    <x-heroicon-o-information-circle class="h-5 w-5 flex-shrink-0 mt-0.5 {{ $sqLowData ? 'text-amber-400' : 'text-brand-400' }}" />
-                                    <div class="text-sm space-y-1">
-                                        @if($sqObjFiltered)
-                                            <p class="{{ $sqLowData ? 'text-amber-300' : 'text-brand-300' }} font-medium">
-                                                {{ __('pages.calculator.objective_filtered_notice') }}
-                                            </p>
-                                        @endif
-                                        @if($sqLowData)
-                                            <p class="text-amber-300 font-medium">
-                                                {{ __('pages.calculator.low_data_warning', ['count' => $sqCheck]) }}
-                                            </p>
-                                            <p class="text-amber-400/70">{{ __('pages.calculator.low_data_hint') }}</p>
-                                        @endif
-                                    </div>
+                            <div class="rounded-lg border px-4 py-3 flex items-start gap-3 {{ $conf === 'low' ? 'bg-amber-500/8 border-amber-500/20' : 'bg-white/[0.03] border-white/10' }}">
+                                <x-heroicon-o-information-circle class="h-5 w-5 flex-shrink-0 mt-0.5 {{ $conf === 'low' ? 'text-amber-400' : 'text-gray-400' }}" />
+                                <div class="text-sm space-y-1">
+                                    <p class="text-white">
+                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ ($bi['data_points'] ?? 0) === 1 ? 'ad account' : 'ad accounts' }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, last 12 months.
+                                        <span class="ms-1 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide {{ $conf === 'high' ? 'bg-green-500/15 text-green-400' : ($conf === 'medium' ? 'bg-amber-500/15 text-amber-400' : 'bg-red-500/15 text-red-400') }}">{{ ucfirst($conf) }} confidence</span>
+                                    </p>
+                                    <p class="text-gray-400">Likely uses the median cost per result of these accounts; best and worst cases use the 25th and 75th percentiles.@if($conf === 'low') With this few accounts, treat the forecast as a rough guide.@endif</p>
                                 </div>
-                            @endif
+                            </div>
                         @endif
 
                     @else
@@ -867,37 +857,35 @@
                             </div>
                         @endif
 
-                        {{-- Data Quality Warning --}}
-                        @php
-                            $dataPoints = $result['benchmark_info']['data_points'] ?? 0;
-                            $convDataPoints = $result['benchmark_info']['conversion_data_points'] ?? 0;
-                            $objFiltered = $result['benchmark_info']['objective_filtered'] ?? false;
-                            // Use conversion-specific data points for objectives that produce conversions
-                            $checkPoints = $convDataPoints > 0 ? $convDataPoints : $dataPoints;
-                            $lowData = $checkPoints > 0 && $checkPoints < 5;
-                        @endphp
-                        @if($objFiltered || $lowData)
-                            <div class="rounded-lg border px-4 py-3 flex items-start gap-3
-                                {{ $lowData ? 'bg-amber-500/8 border-amber-500/20' : 'bg-brand-500/8 border-brand-500/20' }}">
-                                <x-heroicon-o-information-circle class="h-5 w-5 flex-shrink-0 mt-0.5 {{ $lowData ? 'text-amber-400' : 'text-brand-400' }}" />
+                        {{-- Evidence (advanced view) --}}
+                        @if(!empty($result['benchmark_info']))
+                            @php
+                                $bi = $result['benchmark_info'];
+                                $conf = $bi['confidence'] ?? 'low';
+                                $platformNames = ['facebook' => 'Meta', 'google' => 'Google', 'tiktok' => 'TikTok', 'snapchat' => 'Snapchat', 'linkedin' => 'LinkedIn'];
+                                $plats = collect($bi['platforms'] ?? [])->map(fn ($p) => $platformNames[$p] ?? ucfirst($p))->implode(', ');
+                            @endphp
+                            <div class="rounded-lg border px-4 py-3 flex items-start gap-3 {{ $conf === 'low' ? 'bg-amber-500/8 border-amber-500/20' : 'bg-white/[0.03] border-white/10' }}">
+                                <x-heroicon-o-information-circle class="h-5 w-5 flex-shrink-0 mt-0.5 {{ $conf === 'low' ? 'text-amber-400' : 'text-gray-400' }}" />
                                 <div class="text-sm space-y-1">
-                                    @if($objFiltered)
-                                        <p class="{{ $lowData ? 'text-amber-300' : 'text-brand-300' }} font-medium">
-                                            {{ __('pages.calculator.objective_filtered_notice') }}
-                                        </p>
-                                    @endif
-                                    @if($lowData)
-                                        <p class="text-amber-300 font-medium">
-                                            {{ __('pages.calculator.low_data_warning', ['count' => $checkPoints]) }}
-                                        </p>
-                                        <p class="text-amber-400/70">{{ __('pages.calculator.low_data_hint') }}</p>
-                                    @endif
+                                    <p class="text-white">
+                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ ($bi['data_points'] ?? 0) === 1 ? 'ad account' : 'ad accounts' }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, last 12 months.
+                                        <span class="ms-1 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide {{ $conf === 'high' ? 'bg-green-500/15 text-green-400' : ($conf === 'medium' ? 'bg-amber-500/15 text-amber-400' : 'bg-red-500/15 text-red-400') }}">{{ ucfirst($conf) }} confidence</span>
+                                    </p>
+                                    <p class="text-gray-400">Likely uses the median cost per result of these accounts; best and worst cases use the 25th and 75th percentiles.@if($conf === 'low') With this few accounts, treat the forecast as a rough guide.@endif</p>
                                 </div>
                             </div>
                         @endif
 
                         {{-- Benchmark Transparency --}}
                         @if(!empty($result['benchmark_info']))
+                            @php
+                                $bi = $result['benchmark_info'];
+                                $cprs = $bi['cost_per_result'] ?? [];
+                                $isAwareness = in_array($result['input']['objective'] ?? '', ['awareness', 'reach', 'impressions'], true);
+                                $fmtCpr = fn ($v) => $v === null ? '—' : ($isAwareness ? 'SAR '.number_format($v * 1000, 2).' CPM' : 'SAR '.number_format($v, 2));
+                                $canSeeAccounts = auth()->user()?->isSuperAdmin() ?? false;
+                            @endphp
                             <div class="card" x-data="{ open: false }">
                                 <button @click="open = !open" class="w-full px-5 py-4 flex items-center justify-between hover:bg-gray-950 focus:outline-none">
                                     <div class="flex items-center gap-3">
@@ -906,27 +894,46 @@
                                     </div>
                                     <x-heroicon-o-chevron-down class="h-5 w-5 text-gray-400 transition-transform" x-bind:class="open ? 'rotate-180' : ''" />
                                 </button>
-                                <div x-show="open" x-transition class="border-t border-white/10">
-                                    <div class="px-5 py-5 grid grid-cols-1 md:grid-cols-2 gap-6">
-                                        <div class="space-y-3">
-                                            <div class="flex items-center justify-between py-2 border-b border-white/10">
-                                                <span class="text-sm text-gray-500">{{ __('pages.calculator.data_points') }}</span>
-                                                <span class="font-medium text-white">{{ $result['benchmark_info']['data_points'] ?? 0 }}</span>
+                                <div x-show="open" x-transition class="border-t border-white/10 px-5 py-5 space-y-5">
+                                    <ol class="list-decimal ps-5 space-y-1.5 text-sm text-gray-300 max-w-3xl">
+                                        <li>We take your own ad accounts in this industry (with the filters you picked) and add up the last 12 months of results per account, in SAR.</li>
+                                        <li>Only accounts that really produce this result count (for leads: at least 20 leads). Unrealistically cheap values and statistical outliers are left out.</li>
+                                        <li>Each account's cost per result is one data point. <b>Likely</b> = the median, <b>Best case</b> = the 25th percentile, <b>Worst case</b> = the 75th percentile.</li>
+                                        <li>Clicks and impressions use the same accounts' real ratios (results per click, clicks per impression), so all numbers on the card fit together.</li>
+                                        <li>When there isn't enough data, we say so instead of guessing.</li>
+                                    </ol>
+                                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                        @foreach(['excellent' => 'Best case (25th pct.)', 'good' => 'Good', 'average' => 'Likely (median)', 'poor' => 'Worst case (75th pct.)'] as $k => $label)
+                                            <div class="rounded-lg border border-white/8 bg-white/[0.02] px-3 py-2.5">
+                                                <p class="kpi-label">{{ $label }}</p>
+                                                <p class="mt-1 text-base font-semibold text-white tabular-nums">{{ $fmtCpr($cprs[$k] ?? null) }}</p>
                                             </div>
-                                            <div class="flex items-center justify-between py-2 border-b border-white/10">
-                                                <span class="text-sm text-gray-500">{{ __('pages.calculator.date_range') }}</span>
-                                                <span class="font-medium text-white">{{ $result['benchmark_info']['date_range']['from'] ?? '-' }} &rarr; {{ $result['benchmark_info']['date_range']['to'] ?? '-' }}</span>
-                                            </div>
-                                            <div class="flex items-center justify-between py-2 border-b border-white/10">
-                                                <span class="text-sm text-gray-500">{{ __('pages.calculator.method') }}</span>
-                                                <span class="font-medium text-white capitalize">{{ $result['benchmark_info']['calculation_method'] ?? '-' }}</span>
-                                            </div>
-                                        </div>
-                                        <div class="bg-gray-950 rounded-xl p-4">
-                                            <h4 class="text-sm font-semibold text-white mb-2">{{ __('pages.calculator.objective_explanation') }}</h4>
-                                            <p class="text-sm text-gray-300">{{ $this->getObjectiveDescription($result['input']['objective'] ?? $objective) }}</p>
-                                        </div>
+                                        @endforeach
                                     </div>
+                                    <p class="text-xs text-gray-500">Cost per result · {{ $bi['data_points'] ?? 0 }} accounts · {{ $bi['date_range']['from'] ?? '-' }} &rarr; {{ $bi['date_range']['to'] ?? '-' }}</p>
+                                    @if($canSeeAccounts && !empty($result['evidence']))
+                                        <div>
+                                            <h4 class="text-sm font-semibold text-white mb-2">Accounts behind this forecast <span class="text-xs font-normal text-gray-500">visible to admins only</span></h4>
+                                            <div class="overflow-x-auto rounded-xl">
+                                                <table class="data-table w-full">
+                                                    <thead><tr><th>Ad account</th><th>Client</th><th>Platform</th><th class="text-end">Spend</th><th class="text-end">Results</th><th class="text-end">Cost per result</th><th>Used?</th></tr></thead>
+                                                    <tbody>
+                                                    @foreach(collect($result['evidence'])->sortBy(fn ($e) => [$e['status'] === 'used' ? 0 : 1, -$e['spend']]) as $e)
+                                                        <tr>
+                                                            <td class="font-medium">{{ $e['name'] }}</td>
+                                                            <td class="text-gray-400">{{ $e['client'] ?? 'Not linked' }}</td>
+                                                            <td><x-platform-icon :platform="$e['platform'] ?? ''" size="h-4 w-4" /></td>
+                                                            <td class="text-end tabular-nums">SAR {{ number_format($e['spend']) }}</td>
+                                                            <td class="text-end tabular-nums">{{ number_format($e['results']) }}</td>
+                                                            <td class="text-end tabular-nums">{{ $fmtCpr($e['cpr']) }}</td>
+                                                            <td class="{{ $e['status'] === 'used' ? 'text-green-400' : 'text-gray-500' }}">{{ $e['status'] === 'used' ? 'Used' : ucfirst($e['status']) }}</td>
+                                                        </tr>
+                                                    @endforeach
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    @endif
                                 </div>
                             </div>
                         @endif
