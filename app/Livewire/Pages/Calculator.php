@@ -9,6 +9,7 @@ class Calculator extends Component
 {
     public string $calculationMode = 'budget_to_results';
     public string $industry = '';
+    public string $category = '';
     public string $objective = 'leads';
     public ?float $monthlyBudget = null;
     public ?float $targetResults = null;
@@ -77,7 +78,7 @@ class Calculator extends Component
     public function resetForm(): void
     {
         $this->reset(['result', 'error', 'hasResult', 'loading', 'targetResults', 'monthlyBudget',
-                       'platform', 'country', 'funnelStage', 'userJourney', 'selectedScenario']);
+                       'category', 'platform', 'country', 'funnelStage', 'userJourney', 'selectedScenario']);
         $this->objective = 'leads';
         $this->calculationMode = 'budget_to_results';
         $available = $this->getWhitelistedIndustries();
@@ -93,6 +94,7 @@ class Calculator extends Component
         $rules = [
             'industry' => 'required|string|in:' . implode(',', self::ALLOWED_INDUSTRIES),
             'objective' => 'required|string',
+            'category' => ['nullable', 'string', \Illuminate\Validation\Rule::in(array_keys($this->availableCategories))],
             'calculationMode' => 'required|string|in:budget_to_results,target_to_budget',
         ];
 
@@ -113,6 +115,9 @@ class Calculator extends Component
 
         try {
             $filters = [];
+            if ($this->category !== '') {
+                $filters['category'] = [$this->category];
+            }
             if (!empty($this->platform)) {
                 $filters['platform'] = $this->platform;
             }
@@ -276,6 +281,25 @@ class Calculator extends Component
         }
 
         return $plan;
+    }
+
+    public function updatedIndustry(): void
+    {
+        $this->reset('category', 'result', 'error', 'hasResult');
+    }
+
+    public function updatedCategory(): void
+    {
+        $this->reset('result', 'error', 'hasResult');
+    }
+
+    public function getAvailableCategoriesProperty(): array
+    {
+        return \App\Models\AccountCategory::active()
+            ->whereHas('industry', fn ($query) => $query->where('name', $this->industry))
+            ->ordered()
+            ->pluck('display_name', 'display_name')
+            ->all();
     }
 
     public function getAvailableIndustriesProperty(): array

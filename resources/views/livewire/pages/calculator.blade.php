@@ -54,6 +54,18 @@
                                 />
                                 @error('industry') <span class="text-sm text-red-600">{{ $message }}</span> @enderror
 
+                                <x-select2
+                                    wire-model="category"
+                                    :label="__('labels.category')"
+                                    :placeholder="__('filters.all_categories')"
+                                    :options="$this->availableCategories"
+                                    :uid="'calculator-category-'.$viewMode.'-'.$industry"
+                                    :allowClear="true"
+                                    :searchable="true"
+                                />
+                                @error('category') <span class="text-sm text-red-600">{{ $message }}</span> @enderror
+
+
                                 {{-- Objective --}}
                                 <x-select2
                                     wire-model="objective"
@@ -137,7 +149,7 @@
                 </div>
 
                 {{-- Simple Results --}}
-                <div class="lg:col-span-8">
+                <div class="lg:col-span-8 min-w-0">
 
                     @if($loading)
                         <div class="card p-10 flex items-center justify-center">
@@ -258,6 +270,8 @@
 
                         @endif
 
+                        @include('livewire.pages.calculator.platform-breakdown')
+
                         {{-- Evidence: what this forecast is based on --}}
                         @if(!empty($result['benchmark_info']))
                             @php
@@ -270,10 +284,11 @@
                                 <x-heroicon-o-information-circle class="h-5 w-5 flex-shrink-0 mt-0.5 {{ $conf === 'low' ? 'text-amber-400' : 'text-gray-400' }}" />
                                 <div class="text-sm space-y-1">
                                     <p class="text-white">
-                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ ($bi['data_points'] ?? 0) === 1 ? 'ad account' : 'ad accounts' }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, last 12 months.
+                                        @php $unit = $bi['unit'] ?? 'accounts'; $unitWord = $unit === 'campaigns' ? (($bi['data_points'] ?? 0) === 1 ? 'campaign' : 'campaigns') : (($bi['data_points'] ?? 0) === 1 ? 'ad account' : 'ad accounts'); @endphp
+                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ $unitWord }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, last 12 months.
                                         <span class="ms-1 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide {{ $conf === 'high' ? 'bg-green-500/15 text-green-400' : ($conf === 'medium' ? 'bg-amber-500/15 text-amber-400' : 'bg-red-500/15 text-red-400') }}">{{ ucfirst($conf) }} confidence</span>
                                     </p>
-                                    <p class="text-gray-400">Likely uses the median cost per result of these accounts; best and worst cases use the 25th and 75th percentiles.@if($conf === 'low') With this few accounts, treat the forecast as a rough guide.@endif</p>
+                                    <p class="text-gray-400">Each platform uses the spend-weighted median cost per result of its campaigns (best and worst cases: 25th and 75th percentiles).@if($conf === 'low') With this little data, treat the forecast as a rough guide.@endif</p>
                                 </div>
                             </div>
                         @endif
@@ -346,6 +361,18 @@
                                             :searchable="true"
                                         />
                                         @error('industry') <span class="text-sm text-red-600">{{ $message }}</span> @enderror
+
+                                <x-select2
+                                    wire-model="category"
+                                    :label="__('labels.category')"
+                                    :placeholder="__('filters.all_categories')"
+                                    :options="$this->availableCategories"
+                                    :uid="'calculator-category-'.$viewMode.'-'.$industry"
+                                    :allowClear="true"
+                                    :searchable="true"
+                                />
+                                @error('category') <span class="text-sm text-red-600">{{ $message }}</span> @enderror
+
 
                                         <x-select2
                                             wire-model="objective"
@@ -445,7 +472,7 @@
                 </div>
 
                 {{-- Results --}}
-                <div class="xl:col-span-8 space-y-6">
+                <div class="xl:col-span-8 space-y-6 min-w-0">
 
                     @if($loading)
                         <div class="space-y-6">
@@ -816,6 +843,8 @@
                             </div>
                         @endif
 
+                        @include('livewire.pages.calculator.platform-breakdown')
+
                         {{-- Media Plan --}}
                         @if(!empty($result['media_plan']))
                             <div class="card">
@@ -827,7 +856,7 @@
                                     <p class="mt-1 text-sm text-gray-500">{{ __('pages.calculator.media_plan_description') }}</p>
                                 </div>
                                 <div class="overflow-x-auto">
-                                    <table class="data-table min-w-full">
+                                    <table class="[&_td]:!px-3 [&_th]:!px-3 data-table min-w-full">
                                         <thead>
                                             <tr>
                                                 <th>{{ __('funnel_stages.label') }}</th>
@@ -842,12 +871,12 @@
                                         <tbody>
                                             @foreach($result['media_plan'] as $row)
                                                 <tr>
-                                                    <td class="font-medium text-white">{{ $availableFunnelStages[$row['stage']] ?? $row['stage'] }}</td>
+                                                    <td class="font-medium text-white !whitespace-normal min-w-[130px]">{{ $availableFunnelStages[$row['stage']] ?? $row['stage'] }}</td>
                                                     <td>{{ $row['percentage'] }}%</td>
                                                     <td class="text-white">{{ $this->formatCurrency($row['budget']) }}</td>
                                                     <td>{{ $this->formatNumber($row['impressions']) }}</td>
                                                     <td>{{ $this->formatNumber($row['clicks']) }}</td>
-                                                    <td>{{ $this->formatNumber($row['primary_result']) }} {{ $row['primary_label'] }}</td>
+                                                    <td class="!whitespace-normal min-w-[110px]">{{ $this->formatNumber($row['primary_result']) }} <span class="text-gray-500">{{ $row['primary_label'] }}</span></td>
                                                     <td>{{ $row['cost_per_result'] ?? '-' }}</td>
                                                 </tr>
                                             @endforeach
@@ -869,10 +898,11 @@
                                 <x-heroicon-o-information-circle class="h-5 w-5 flex-shrink-0 mt-0.5 {{ $conf === 'low' ? 'text-amber-400' : 'text-gray-400' }}" />
                                 <div class="text-sm space-y-1">
                                     <p class="text-white">
-                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ ($bi['data_points'] ?? 0) === 1 ? 'ad account' : 'ad accounts' }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, last 12 months.
+                                        @php $unit = $bi['unit'] ?? 'accounts'; $unitWord = $unit === 'campaigns' ? (($bi['data_points'] ?? 0) === 1 ? 'campaign' : 'campaigns') : (($bi['data_points'] ?? 0) === 1 ? 'ad account' : 'ad accounts'); @endphp
+                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ $unitWord }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, last 12 months.
                                         <span class="ms-1 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide {{ $conf === 'high' ? 'bg-green-500/15 text-green-400' : ($conf === 'medium' ? 'bg-amber-500/15 text-amber-400' : 'bg-red-500/15 text-red-400') }}">{{ ucfirst($conf) }} confidence</span>
                                     </p>
-                                    <p class="text-gray-400">Likely uses the median cost per result of these accounts; best and worst cases use the 25th and 75th percentiles.@if($conf === 'low') With this few accounts, treat the forecast as a rough guide.@endif</p>
+                                    <p class="text-gray-400">Each platform uses the spend-weighted median cost per result of its campaigns (best and worst cases: 25th and 75th percentiles).@if($conf === 'low') With this little data, treat the forecast as a rough guide.@endif</p>
                                 </div>
                             </div>
                         @endif
@@ -896,11 +926,11 @@
                                 </button>
                                 <div x-show="open" x-transition class="border-t border-white/10 px-5 py-5 space-y-5">
                                     <ol class="list-decimal ps-5 space-y-1.5 text-sm text-gray-300 max-w-3xl">
-                                        <li>We take your own ad accounts in this industry (with the filters you picked) and add up the last 12 months of results per account, in SAR.</li>
-                                        <li>Only accounts that really produce this result count (for leads: at least 20 leads). Unrealistically cheap values and statistical outliers are left out.</li>
-                                        <li>Each account's cost per result is one data point. <b>Likely</b> = the median, <b>Best case</b> = the 25th percentile, <b>Worst case</b> = the 75th percentile.</li>
-                                        <li>Clicks and impressions use the same accounts' real ratios (results per click, clicks per impression), so all numbers on the card fit together.</li>
-                                        <li>When there isn't enough data, we say so instead of guessing.</li>
+                                        <li>We look at every campaign your agency ran in this industry in the last 12 months (with the filters you picked), in SAR.</li>
+                                        <li>A campaign counts when it ran for this objective and produced enough results (for leads: a lead campaign with 10+ leads). Awareness campaigns that picked up a few leads by chance, tiny tests and statistical outliers are left out.</li>
+                                        <li>Each platform gets its own cost per result: the spend-weighted median of its campaigns (<b>Likely</b>), with the 25th and 75th percentiles as <b>Best</b> and <b>Worst case</b>.</li>
+                                        <li>The total combines platforms in the proportions you have actually spent. Pick platforms in the filters to plan a different mix.</li>
+                                        <li>Clicks and impressions use each platform's real ratios from the same campaigns, so all numbers fit together. Without enough data, we say so instead of guessing.</li>
                                     </ol>
                                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                                         @foreach(['excellent' => 'Best case (25th pct.)', 'good' => 'Good', 'average' => 'Likely (median)', 'poor' => 'Worst case (75th pct.)'] as $k => $label)
@@ -910,28 +940,51 @@
                                             </div>
                                         @endforeach
                                     </div>
-                                    <p class="text-xs text-gray-500">Cost per result · {{ $bi['data_points'] ?? 0 }} accounts · {{ $bi['date_range']['from'] ?? '-' }} &rarr; {{ $bi['date_range']['to'] ?? '-' }}</p>
+                                    <p class="text-xs text-gray-500">Cost per result · {{ $bi['data_points'] ?? 0 }} {{ ($bi['unit'] ?? 'accounts') === 'campaigns' ? 'campaigns' : 'accounts' }} · {{ $bi['date_range']['from'] ?? '-' }} &rarr; {{ $bi['date_range']['to'] ?? '-' }}</p>
                                     @if($canSeeAccounts && !empty($result['evidence']))
                                         <div>
-                                            <h4 class="text-sm font-semibold text-white mb-2">Accounts behind this forecast <span class="text-xs font-normal text-gray-500">visible to admins only</span></h4>
+                                            <h4 class="text-sm font-semibold text-white mb-2">Campaigns behind this forecast <span class="text-xs font-normal text-gray-500">visible to admins only</span></h4>
                                             <div class="overflow-x-auto rounded-xl">
                                                 <table class="data-table w-full">
-                                                    <thead><tr><th>Ad account</th><th>Client</th><th>Platform</th><th class="text-end">Spend</th><th class="text-end">Results</th><th class="text-end">Cost per result</th><th>Used?</th></tr></thead>
+                                                    <thead><tr><th>Campaign</th><th>Platform</th><th class="text-end">Spend</th><th class="text-end">Results</th><th class="text-end">Cost per result</th></tr></thead>
                                                     <tbody>
-                                                    @foreach(collect($result['evidence'])->sortBy(fn ($e) => [$e['status'] === 'used' ? 0 : 1, -$e['spend']]) as $e)
+                                                    @foreach(collect($result['evidence'])->where('status', 'used')->sortByDesc('spend') as $e)
                                                         <tr>
-                                                            <td class="font-medium">{{ $e['name'] }}</td>
-                                                            <td class="text-gray-400">{{ $e['client'] ?? 'Not linked' }}</td>
+                                                            <td class="font-medium !whitespace-normal min-w-[200px] max-w-[320px] [overflow-wrap:anywhere]" dir="auto">{{ $e['name'] }}<span class="block text-xs text-gray-500">{{ $e['client'] ?? 'No client linked' }} · {{ $e['account'] ?? '' }}</span></td>
                                                             <td><x-platform-icon :platform="$e['platform'] ?? ''" size="h-4 w-4" /></td>
                                                             <td class="text-end tabular-nums">SAR {{ number_format($e['spend']) }}</td>
                                                             <td class="text-end tabular-nums">{{ number_format($e['results']) }}</td>
                                                             <td class="text-end tabular-nums">{{ $fmtCpr($e['cpr']) }}</td>
-                                                            <td class="{{ $e['status'] === 'used' ? 'text-green-400' : 'text-gray-500' }}">{{ $e['status'] === 'used' ? 'Used' : ucfirst($e['status']) }}</td>
                                                         </tr>
                                                     @endforeach
                                                     </tbody>
                                                 </table>
                                             </div>
+                                            @php $excluded = collect($result['evidence'])->where('status', '!=', 'used'); @endphp
+                                            @if($excluded->isNotEmpty())
+                                                <details class="mt-3 text-sm">
+                                                    <summary class="cursor-pointer text-gray-400 hover:text-white">
+                                                        {{ $excluded->count() }} campaigns left out:
+                                                        {{ $excluded->countBy('status')->map(fn ($n, $why) => $n.' '.$why)->implode(', ') }}
+                                                    </summary>
+                                                    <div class="mt-2 overflow-x-auto rounded-xl">
+                                                        <table class="data-table w-full">
+                                                            <thead><tr><th>Campaign</th><th>Platform</th><th class="text-end">Spend</th><th class="text-end">Results</th><th>Why left out</th></tr></thead>
+                                                            <tbody>
+                                                            @foreach($excluded->sortByDesc('spend') as $e)
+                                                                <tr>
+                                                                    <td class="!whitespace-normal min-w-[200px] max-w-[320px] [overflow-wrap:anywhere]" dir="auto">{{ $e['name'] }}<span class="block text-xs text-gray-500">{{ $e['account'] ?? '' }}</span></td>
+                                                                    <td><x-platform-icon :platform="$e['platform'] ?? ''" size="h-4 w-4" /></td>
+                                                                    <td class="text-end tabular-nums">SAR {{ number_format($e['spend']) }}</td>
+                                                                    <td class="text-end tabular-nums">{{ number_format($e['results']) }}</td>
+                                                                    <td class="text-gray-500">{{ ucfirst($e['status']) }}</td>
+                                                                </tr>
+                                                            @endforeach
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                </details>
+                                            @endif
                                         </div>
                                     @endif
                                 </div>

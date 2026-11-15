@@ -2,46 +2,55 @@
 
 namespace App\Services;
 
-use App\Models\AdAccount;
-use App\Models\Scopes\TenantScope;
+use Illuminate\Support\Facades\DB;
 
 /**
- * Budget ↔ results forecasts for the calculator, built only from your own ad accounts.
+ * Budget ↔ results forecasts for the calculator, built from your own campaigns.
  *
- * Method (one account = one data point, last 12 months, SAR):
- *  1. Load per-account totals with the calculator's filters (industry, platform, country,
- *     funnel stage, journey, category).
- *  2. Keep the accounts that actually produce the chosen result (e.g. 20+ leads for a
- *     lead forecast) and compute each one's cost per result; drop values below a sane
- *     floor and statistical outliers (1.5 × IQR when there are 4+ accounts).
- *  3. Scenarios are percentiles of that cost per result: best = 25th, likely = median,
- *     worst = 75th, good = halfway between median and best. No extra multipliers.
- *  4. Clicks and impressions come from the SAME accounts' pooled ratios
- *     (results per click, clicks per impression), so every number on the card agrees.
- *  5. Nothing is invented: without enough data the forecast says so.
+ * Method (last 12 months, SAR):
+ *  1. Every campaign in the industry (with the calculator's filters) is a candidate.
+ *  2. It counts when it ran for the chosen objective (e.g. a lead campaign for a lead
+ *     forecast) and produced enough results (e.g. 10+ leads). Unrealistically cheap
+ *     values and per-platform statistical outliers (1.5 × IQR) are left out.
+ *  3. Per platform: cost per result is the spend-weighted 25th / 50th / 75th percentile
+ *     of those campaigns (bigger campaigns count more). Likely = median, best = 25th,
+ *     worst = 75th, good = halfway between median and best.
+ *  4. Platforms are blended by how you actually split spend between them, and each
+ *     platform also gets its own forecast. Platforms differ by 10× in cost per lead,
+ *     so one average across them would describe no real campaign.
+ *  5. Clicks and impressions use each platform's real ratios from the same campaigns.
+ *  6. Without enough data the forecast says so; nothing is invented.
  */
 class CalculatorForecastService
 {
     private const WINDOW_MONTHS = 12;
 
-    /** objective → [result field, minimum results per account, label, floor for cost per result] */
+    private const MIN_CAMPAIGN_SPEND = 300.0;
+
+    /**
+     * objective → [result field, min results per campaign, label, cost-per-result floor, campaign objectives that count (null = any)]
+     */
     private const RESULTS = [
-        'leads' => ['total_leads', 20, 'Leads', 5.0],
-        'messages' => ['total_leads', 20, 'Conversations', 5.0],
-        'calls' => ['total_leads', 20, 'Calls', 5.0],
-        'sales' => ['total_purchases', 10, 'Purchases', 5.0],
-        'conversions' => ['total_conversions', 20, 'Conversions', 5.0],
-        'catalog_sales' => ['total_purchases', 10, 'Purchases', 5.0],
-        'app_installs' => ['total_installs', 10, 'App installs', 0.5],
-        'app_events' => ['total_installs', 10, 'App actions', 0.5],
-        'traffic' => ['total_clicks', 100, 'Website visits', 0.10],
-        'link_clicks' => ['total_clicks', 100, 'Link clicks', 0.10],
-        'awareness' => ['total_impressions', 10000, 'Impressions', 0.0005],
-        'reach' => ['total_impressions', 10000, 'Impressions', 0.0005],
-        'impressions' => ['total_impressions', 10000, 'Impressions', 0.0005],
+        'leads' => ['leads', 10, 'Leads', 5.0, ['leads', 'calls']],
+        'messages' => ['leads', 10, 'Conversations', 5.0, ['leads', 'calls']],
+        'calls' => ['leads', 10, 'Calls', 5.0, ['leads', 'calls']],
+        'sales' => ['purchases', 5, 'Purchases', 5.0, ['sales']],
+        'catalog_sales' => ['purchases', 5, 'Purchases', 5.0, ['sales']],
+        'conversions' => ['conversions', 10, 'Conversions', 5.0, ['leads', 'sales', 'calls']],
+        'app_installs' => ['installs', 10, 'App installs', 0.5, ['leads']],
+        'app_events' => ['installs', 10, 'App actions', 0.5, ['leads']],
+        'traffic' => ['clicks', 100, 'Website visits', 0.10, null],
+        'link_clicks' => ['clicks', 100, 'Link clicks', 0.10, null],
+        'awareness' => ['impressions', 10000, 'Impressions', 0.0005, null],
+        'reach' => ['impressions', 10000, 'Impressions', 0.0005, null],
+        'impressions' => ['impressions', 10000, 'Impressions', 0.0005, null],
     ];
 
-    public function __construct(private BenchmarkService $benchmarks) {}
+    private const SCENARIOS = ['poor', 'average', 'good', 'excellent'];
+
+    public function __construct(private BenchmarkService $benchmarks, private CurrencyConversionService $currency)
+    {
+    }
 
     public static function supports(string $objective): bool
     {
@@ -52,196 +61,284 @@ class CalculatorForecastService
     {
         $model = $this->model($industry, $objective, $filters);
         $predictions = [];
-        foreach ($model['cpr'] as $scenario => $cpr) {
-            $predictions[$scenario] = $this->scenario($spend, $cpr, $model);
+        foreach (self::SCENARIOS as $s) {
+            $predictions[$s] = $this->scenario($spend, $s, $model);
         }
 
-        return $this->envelope($spend, $industry, $objective, $filters, $model, $predictions);
+        return $this->envelope($spend, $industry, $objective, $filters, $model, $predictions, null);
     }
 
     public function requiredBudget(float $target, string $industry, string $objective, array $filters = []): array
     {
         $model = $this->model($industry, $objective, $filters);
-        $budgets = array_map(fn ($cpr) => $target * $cpr, $model['cpr']);
-        $spend = $budgets['average'];
-
-        $predictions = [];
-        foreach ($model['cpr'] as $scenario => $cpr) {
-            // Each scenario shows what the recommended (median) budget buys at that performance level.
-            $predictions[$scenario] = $this->scenario($spend, $cpr, $model);
+        $budgets = [];
+        foreach (self::SCENARIOS as $s) {
+            $yield = $this->resultsPerSar($s, $model);
+            $budgets[$s] = $yield > 0 ? $target / $yield : null;
         }
-        $result = $this->envelope($spend, $industry, $objective, $filters, $model, $predictions);
+        $spend = $budgets['average'];
+        if (! $spend) {
+            throw new \RuntimeException('Not enough data to calculate a budget for this target.');
+        }
+        $predictions = [];
+        foreach (self::SCENARIOS as $s) {
+            $predictions[$s] = $this->scenario($spend, $s, $model);
+        }
+        $result = $this->envelope($spend, $industry, $objective, $filters, $model, $predictions, $target);
         $result['input']['mode'] = 'target_to_budget';
         $result['input']['target'] = $target;
         $result['budget'] = ['recommended' => $spend] + $budgets;
-        $result['disclaimers'][] = 'The recommended budget uses the median cost per result; the range uses the 25th and 75th percentiles.';
+        $result['disclaimers'][] = 'The recommended budget uses each platform\'s median cost per result, split the way you have spent across platforms; the range uses the 25th and 75th percentiles.';
 
         return $result;
     }
 
-    /** Build the cost-per-result distribution and funnel ratios from one consistent account set. */
+    /** Load campaigns, decide which count, and build per-platform cost distributions and ratios. */
     private function model(string $industry, string $objective, array $filters): array
     {
         if (! self::supports($objective)) {
             throw new \RuntimeException('Forecasts for this objective are not available yet: there is no reliable data for it in your accounts.');
         }
-        [$field, $minResults, $label, $floor] = self::RESULTS[$objective];
+        [$field, $minResults, $label, $floor, $objectives] = self::RESULTS[$objective];
 
         $to = now()->toDateString();
         $from = now()->subMonths(self::WINDOW_MONTHS)->toDateString();
         $industries = $industry === 'e_commerce_retail' ? ['e_commerce_retail', 'ecommerce', 'retail'] : [$industry];
-        $aggregates = $this->benchmarks->accountAggregatesForForecast($from, $to, $filters + ['industry' => $industries]);
 
-        $accounts = AdAccount::withoutGlobalScope(TenantScope::class)->with(['integration:id,platform', 'tenant:id,name'])
-            ->whereIn('id', array_keys($aggregates))->get()->keyBy('id');
+        $query = DB::table('ad_metrics as m')
+            ->join('ad_accounts as a', 'a.id', '=', 'm.ad_account_id')
+            ->join('integrations as i', 'i.id', '=', 'a.integration_id')
+            ->leftJoin('ad_campaigns as c', 'c.id', '=', 'm.ad_campaign_id')
+            ->leftJoin('tenants as t', 't.id', '=', 'a.tenant_id')
+            ->whereNotNull('m.ad_campaign_id')
+            ->select(
+                'm.ad_campaign_id as id', 'c.name', 'c.objective', 'i.platform', 'a.account_name', 'a.tenant_id', 't.name as client',
+                DB::raw("COALESCE(a.account_config->>'$.currency', a.currency, 'USD') as account_currency"),
+                DB::raw('SUM(m.spend) as spend_raw'), DB::raw('SUM(m.impressions) as impressions'), DB::raw('SUM(m.clicks) as clicks'),
+                DB::raw('SUM(GREATEST(COALESCE(m.blended_leads,0), COALESCE(m.leads,0) + COALESCE(m.instant_leads,0))) as leads'),
+                DB::raw('SUM(m.conversions) as conversions'), DB::raw('SUM(m.purchases) as purchases'), DB::raw('SUM(m.app_installs) as installs'),
+            );
+        $this->benchmarks->constrainMetrics($query, $from, $to, $filters + ['industry' => $industries]);
+        $rows = $query->groupBy('m.ad_campaign_id', 'c.name', 'c.objective', 'i.platform', 'a.account_name', 'a.tenant_id', 't.name', 'account_currency')->get();
 
-        $rows = [];
-        foreach ($aggregates as $id => $m) {
-            $a = $accounts[$id] ?? null;
-            if (! $a || $m['total_spend'] <= 0) {
+        $campaigns = [];
+        $kind = match ($field) {
+            'purchases' => 'sales', 'installs' => 'app', 'conversions' => 'conversion', default => strtolower(rtrim($label, 's')),
+        };
+        foreach ($rows as $r) {
+            $spend = $this->currency->convertToSAR((float) $r->spend_raw, $r->account_currency);
+            $results = (float) $r->{$field};
+            $c = [
+                'id' => (int) $r->id, 'name' => $r->name ?? ('Campaign '.$r->id), 'objective' => $r->objective, 'platform' => $r->platform,
+                'account' => $r->account_name, 'client' => $r->client, 'tenant_id' => $r->tenant_id,
+                'spend' => $spend, 'results' => $results, 'clicks' => (int) $r->clicks, 'impressions' => (int) $r->impressions,
+                'cpr' => $results > 0 ? $spend / $results : null, 'status' => 'used',
+            ];
+            if ($spend < self::MIN_CAMPAIGN_SPEND) {
+                $c['status'] = 'too little spend';
+            } elseif ($objectives !== null && ! in_array($r->objective, $objectives, true)) {
+                $c['status'] = "not a {$kind} campaign";
+            } elseif ($results < $minResults) {
+                $c['status'] = $results > 0 ? "fewer than {$minResults} ".strtolower($label) : 'no '.strtolower($label);
+            } elseif ($c['cpr'] < $floor) {
+                $c['status'] = 'unrealistically cheap';
+            }
+            $campaigns[$c['id']] = $c;
+        }
+
+        // Per-platform outlier removal on cost per result.
+        foreach (collect($campaigns)->where('status', 'used')->groupBy('platform') as $group) {
+            if ($group->count() < 4) {
                 continue;
             }
-            $results = (float) ($m[$field] ?? 0);
-            $row = [
-                'id' => $id, 'name' => $a->account_name, 'client' => $a->tenant?->name, 'tenant_id' => $a->tenant_id,
-                'platform' => $a->integration?->platform, 'spend' => $m['total_spend'], 'results' => $results,
-                'clicks' => $m['total_clicks'], 'impressions' => $m['total_impressions'],
-                'cpr' => $results > 0 ? $m['total_spend'] / $results : null, 'status' => 'used',
-            ];
-            if ($results < $minResults) {
-                $row['status'] = $results > 0 ? "fewer than {$minResults} ".strtolower($label) : 'no '.strtolower($label);
-            } elseif ($row['cpr'] < $floor) {
-                $row['status'] = 'cost per result below a realistic floor';
-            }
-            $rows[$id] = $row;
-        }
-
-        $values = collect($rows)->where('status', 'used')->pluck('cpr', 'id')->sort();
-        if ($values->count() >= 4) {
-            $sorted = $values->values()->all();
-            $q1 = $this->percentile($sorted, 0.25);
-            $q3 = $this->percentile($sorted, 0.75);
-            $lo = $q1 - 1.5 * ($q3 - $q1);
-            $hi = $q3 + 1.5 * ($q3 - $q1);
-            foreach ($values as $id => $v) {
-                if ($v < $lo || $v > $hi) {
-                    $rows[$id]['status'] = 'outlier';
+            $vals = $group->pluck('cpr')->sort()->values()->all();
+            $q1 = $this->percentile($vals, 0.25);
+            $q3 = $this->percentile($vals, 0.75);
+            [$lo, $hi] = [$q1 - 1.5 * ($q3 - $q1), $q3 + 1.5 * ($q3 - $q1)];
+            foreach ($group as $c) {
+                if ($c['cpr'] < $lo || $c['cpr'] > $hi) {
+                    $campaigns[$c['id']]['status'] = 'outlier';
                 }
             }
-            $values = collect($rows)->where('status', 'used')->pluck('cpr', 'id')->sort();
         }
 
-        $used = collect($rows)->where('status', 'used');
+        $used = collect($campaigns)->where('status', 'used');
         if ($used->isEmpty()) {
             $pretty = ucwords(str_replace('_', ' ', $industry));
-            throw new \RuntimeException("Not enough data to forecast {$label} for {$pretty}: none of your accounts in this industry (with these filters) has at least {$minResults} ".strtolower($label).' in the last 12 months.');
+            $what = $objectives ? "{$kind} campaigns" : 'campaigns';
+            throw new \RuntimeException("Not enough data to forecast {$label} for {$pretty}: none of your {$what} in this industry (with these filters) has at least {$minResults} ".strtolower($label).' in the last 12 months.');
         }
 
-        $sorted = $values->values()->all();
-        $n = count($sorted);
-        [$p25, $p50, $p75] = match (true) {
-            $n === 1 => [$sorted[0], $sorted[0], $sorted[0]],
-            $n <= 3 => [$sorted[0], $n === 2 ? ($sorted[0] + $sorted[1]) / 2 : $sorted[1], $sorted[$n - 1]],
-            default => [$this->percentile($sorted, 0.25), $this->percentile($sorted, 0.5), $this->percentile($sorted, 0.75)],
-        };
-
-        // Funnel ratios pooled over the same accounts (bigger accounts weigh more, as in reality).
-        $results = $used->sum('results');
-        $clicks = $used->sum('clicks');
-        $impressions = $used->sum('impressions');
-
-        // Accounts not linked to a client record are grouped by brand (first word of the account name).
-        $clients = $used->map(fn ($r) => $r['tenant_id'] ? 't'.$r['tenant_id'] : 'n'.strtolower(strtok((string) $r['name'], ' -_')))->unique()->count();
+        $totalSpend = $used->sum('spend');
+        $platforms = [];
+        foreach ($used->groupBy('platform') as $platform => $group) {
+            $sorted = $group->sortBy('cpr')->values();
+            $wp = fn ($q) => $this->weightedPercentile($sorted->pluck('cpr')->all(), $sorted->pluck('spend')->all(), $q);
+            [$p25, $p50, $p75] = [$wp(0.25), $wp(0.5), $wp(0.75)];
+            $clicks = $group->sum('clicks');
+            $clients = $this->clientCount($group);
+            $platforms[$platform] = [
+                'platform' => $platform,
+                'share' => $group->sum('spend') / $totalSpend,
+                'cpr' => ['poor' => $p75, 'average' => $p50, 'good' => ($p50 + $p25) / 2, 'excellent' => $p25],
+                'results_per_click' => $clicks > 0 ? $group->sum('results') / $clicks : null,
+                'clicks_per_impression' => $group->sum('impressions') > 0 ? $clicks / $group->sum('impressions') : null,
+                'campaigns' => $group->count(),
+                'clients' => $clients,
+                'confidence' => $this->confidence($group->count(), $clients),
+            ];
+        }
+        uasort($platforms, fn ($a, $b) => $b['share'] <=> $a['share']);
 
         return [
-            'field' => $field, 'label' => $label,
-            'cpr' => ['poor' => $p75, 'average' => $p50, 'good' => ($p50 + $p25) / 2, 'excellent' => $p25],
-            'results_per_click' => $clicks > 0 ? $results / $clicks : null,
-            'clicks_per_impression' => $impressions > 0 ? $clicks / $impressions : null,
-            'accounts' => array_values($rows),
-            'used' => $used->count(),
-            'clients' => $clients,
-            'platforms' => $used->pluck('platform')->filter()->unique()->values()->all(),
-            'confidence' => $used->count() >= 6 && $clients >= 3 ? 'high' : ($used->count() >= 3 ? 'medium' : 'low'),
+            'field' => $field, 'label' => $label, 'platforms' => $platforms,
+            'campaigns' => array_values($campaigns),
+            'used' => $used->count(), 'clients' => $this->clientCount($used),
+            'confidence' => $this->confidence($used->count(), $this->clientCount($used)),
             'from' => $from, 'to' => $to,
         ];
     }
 
-    private function scenario(float $spend, float $cpr, array $model): array
+    /** Results per SAR for a scenario, blending platforms by spend share. */
+    private function resultsPerSar(string $scenario, array $model): float
+    {
+        return array_sum(array_map(fn ($p) => $p['cpr'][$scenario] > 0 ? $p['share'] / $p['cpr'][$scenario] : 0, $model['platforms']));
+    }
+
+    private function scenario(float $spend, string $scenarioKey, array $model): array
     {
         $field = $model['field'];
-        $results = $cpr > 0 ? $spend / $cpr : 0.0;
-        if ($field === 'total_impressions') {
-            $impressions = $results;
-            $clicks = $model['clicks_per_impression'] ? $impressions * $model['clicks_per_impression'] : 0.0;
-        } elseif ($field === 'total_clicks') {
-            $clicks = $results;
-            $impressions = $model['clicks_per_impression'] ? $clicks / $model['clicks_per_impression'] : 0.0;
-        } else {
-            $clicks = $model['results_per_click'] ? $results / $model['results_per_click'] : 0.0;
-            $impressions = $model['clicks_per_impression'] ? $clicks / $model['clicks_per_impression'] : 0.0;
+        $results = $clicks = $impressions = 0.0;
+        $breakdown = [];
+        foreach ($model['platforms'] as $key => $p) {
+            $budget = $spend * $p['share'];
+            $cpr = $p['cpr'][$scenarioKey];
+            $r = $cpr > 0 ? $budget / $cpr : 0;
+            if ($field === 'impressions') {
+                $imp = $r;
+                $clk = $p['clicks_per_impression'] ? $imp * $p['clicks_per_impression'] : 0;
+            } elseif ($field === 'clicks') {
+                $clk = $r;
+                $imp = $p['clicks_per_impression'] ? $clk / $p['clicks_per_impression'] : 0;
+            } else {
+                $clk = $p['results_per_click'] ? $r / $p['results_per_click'] : 0;
+                $imp = $p['clicks_per_impression'] ? $clk / $p['clicks_per_impression'] : 0;
+            }
+            $results += $r;
+            $clicks += $clk;
+            $impressions += $imp;
+            $breakdown[$key] = ['budget' => $budget, 'results' => $r, 'cpr' => $cpr];
         }
 
         $sar = fn ($v, $d = 2) => 'SAR '.number_format($v, $d);
+        $cpr = $results > 0 ? $spend / $results : 0;
         $ctr = $impressions > 0 ? $clicks / $impressions * 100 : 0;
         $rate = $clicks > 0 ? $results / $clicks * 100 : 0;
         $cpc = $clicks > 0 ? $spend / $clicks : 0;
         $cpm = $impressions > 0 ? $spend / $impressions * 1000 : 0;
-        $costLabel = $field === 'total_impressions' ? $sar($cpr * 1000).' CPM' : $sar($cpr);
+        $names = ['facebook' => 'Meta', 'google' => 'Google', 'tiktok' => 'TikTok', 'snapchat' => 'Snapchat', 'linkedin' => 'LinkedIn'];
+        $parts = collect($breakdown)->map(fn ($b, $k) => ($names[$k] ?? ucfirst($k)).' '.$sar($b['budget'], 0).' ÷ '.$sar($b['cpr']).' = '.number_format(round($b['results'])))->implode(' + ');
 
         return [
-            'impressions' => ['value' => round($impressions), 'calculation' => $field === 'total_impressions'
-                ? $sar($spend, 0).' ÷ '.$sar($cpr * 1000).' CPM × 1,000 = '.number_format(round($impressions))
-                : number_format(round($clicks)).' clicks ÷ '.round($ctr, 2).'% CTR = '.number_format(round($impressions))],
-            'clicks' => ['value' => round($clicks), 'calculation' => $field === 'total_clicks'
-                ? $sar($spend, 0).' ÷ '.$sar($cpr).' per click = '.number_format(round($clicks))
-                : ($field === 'total_impressions'
-                    ? number_format(round($impressions)).' impressions × '.round($ctr, 2).'% CTR = '.number_format(round($clicks))
-                    : number_format(round($results)).' '.strtolower($model['label']).' ÷ '.round($rate, 2).'% of clicks = '.number_format(round($clicks)))],
-            'primary_result' => ['value' => round($results), 'label' => $model['label'], 'calculation' => $field === 'total_impressions'
-                ? number_format(round($impressions)).' impressions'
-                : $sar($spend, 0).' ÷ '.$sar($cpr).' per '.rtrim(strtolower($model['label']), 's').' = '.number_format(round($results))],
+            'impressions' => ['value' => round($impressions), 'calculation' => 'Each platform: clicks ÷ its CTR, added up = '.number_format(round($impressions))],
+            'clicks' => ['value' => round($clicks), 'calculation' => $field === 'clicks' ? $parts : 'Each platform: results ÷ its result rate, added up = '.number_format(round($clicks))],
+            'primary_result' => ['value' => round($results), 'label' => $model['label'], 'calculation' => $parts.' → '.number_format(round($results))],
             'secondary_results' => [],
             'metrics' => [
                 'ctr' => round($ctr, 2).'%',
                 'cpc' => $sar($cpc),
                 'cpm' => $sar($cpm),
-                'cvr' => in_array($field, ['total_clicks', 'total_impressions'], true) ? null : round($rate, 2).'%',
-                'cpl' => in_array($field, ['total_leads'], true) ? $sar($cpr) : null,
-                'cpa' => in_array($field, ['total_purchases', 'total_conversions'], true) ? $sar($cpr) : null,
+                'cvr' => in_array($field, ['clicks', 'impressions'], true) ? null : round($rate, 2).'%',
+                'cpl' => $field === 'leads' ? $sar($cpr) : null,
+                'cpa' => in_array($field, ['purchases', 'conversions'], true) ? $sar($cpr) : null,
             ],
             'cost_per_result' => [
                 'cost_per_impression' => $impressions > 0 ? 'SAR '.round($spend / $impressions, 4) : null,
                 'cost_per_click' => $clicks > 0 ? $sar($cpc) : null,
-                'cost_per_conversion' => $costLabel,
+                'cost_per_conversion' => $field === 'impressions' ? $sar($cpr * 1000).' CPM' : $sar($cpr),
             ],
+            'platforms' => $breakdown,
             'leads' => ['value' => round($results), 'label' => $model['label'], 'calculation' => ''],
         ];
     }
 
-    private function envelope(float $spend, string $industry, string $objective, array $filters, array $model, array $predictions): array
+    private function envelope(float $spend, string $industry, string $objective, array $filters, array $model, array $predictions, ?float $target): array
     {
+        $effective = [];
+        foreach (self::SCENARIOS as $s) {
+            $y = $this->resultsPerSar($s, $model);
+            $effective[$s] = $y > 0 ? 1 / $y : null;
+        }
+        $breakdown = [];
+        foreach ($model['platforms'] as $key => $p) {
+            $breakdown[] = [
+                'platform' => $key, 'share' => $p['share'], 'campaigns' => $p['campaigns'], 'clients' => $p['clients'], 'confidence' => $p['confidence'],
+                'cpr' => $p['cpr'],
+                'budget' => $spend * $p['share'],
+                'results' => $p['cpr']['average'] > 0 ? $spend * $p['share'] / $p['cpr']['average'] : 0,
+                // "If you used only this platform": the budget for the target, or the results for the whole budget.
+                'alone_budget' => $target !== null ? $target * $p['cpr']['average'] : null,
+                'alone_results' => $p['cpr']['average'] > 0 ? $spend / $p['cpr']['average'] : 0,
+            ];
+        }
+        $n = $model['used'];
+        $k = $model['clients'];
+
         return [
             'input' => ['spend' => $spend, 'industry' => $industry, 'objective' => $objective, 'filters' => $filters, 'mode' => 'budget_to_results'],
             'predictions' => $predictions,
+            'platform_breakdown' => $breakdown,
             'benchmark_info' => [
-                'calculation_method' => 'own_accounts_percentiles',
+                'calculation_method' => 'campaigns_spend_weighted_by_platform',
                 'objective_filtered' => true,
-                'data_points' => $model['used'],
-                'conversion_data_points' => $model['used'],
-                'clients' => $model['clients'],
-                'platforms' => $model['platforms'],
+                'data_points' => $n,
+                'conversion_data_points' => $n,
+                'unit' => 'campaigns',
+                'clients' => $k,
+                'platforms' => array_keys($model['platforms']),
                 'confidence' => $model['confidence'],
                 'date_range' => ['from' => $model['from'], 'to' => $model['to']],
-                'cost_per_result' => $model['cpr'],
+                'cost_per_result' => $effective,
             ],
-            'evidence' => $model['accounts'],
+            'evidence' => collect($model['campaigns'])->sortBy(fn ($c) => [$c['status'] === 'used' ? 0 : 1, -$c['spend']])->take(150)->values()->all(),
             'disclaimers' => [
-                'Based on '.$model['used'].' of your ad '.($model['used'] === 1 ? 'account' : 'accounts').' from '.$model['clients'].' '.($model['clients'] === 1 ? 'client' : 'clients').' over the last 12 months, not on market-wide data.',
-                'Likely uses the median cost per result; best and worst cases use the 25th and 75th percentiles.',
+                "Based on {$n} of your ".($n === 1 ? 'campaign' : 'campaigns')." from {$k} ".($k === 1 ? 'client' : 'clients').' over the last 12 months, not on market-wide data.',
+                'Each platform uses its own spend-weighted median cost per result; platforms are combined in the proportions you have actually spent.',
                 'Actual results depend on targeting, creative, offer and competition.',
             ],
         ];
+    }
+
+    private function clientCount($group): int
+    {
+        // Accounts not linked to a client record are grouped by brand (first word of the account name).
+        return collect($group)->map(fn ($c) => $c['tenant_id'] ? 't'.$c['tenant_id'] : 'n'.strtolower((string) strtok((string) $c['account'], ' -_|[]')))->unique()->count();
+    }
+
+    private function confidence(int $campaigns, int $clients): string
+    {
+        return $campaigns >= 10 && $clients >= 3 ? 'high' : ($campaigns >= 4 ? 'medium' : 'low');
+    }
+
+    /** Spend-weighted percentile: the value where the cumulative spend share reaches $q (values sorted ascending). */
+    private function weightedPercentile(array $values, array $weights, float $q): float
+    {
+        $total = array_sum($weights);
+        if (! $values) {
+            return 0.0;
+        }
+        if ($total <= 0) {
+            return $this->percentile($values, $q);
+        }
+        $cum = 0.0;
+        foreach ($values as $i => $v) {
+            $cum += $weights[$i];
+            if ($cum / $total >= $q) {
+                return (float) $v;
+            }
+        }
+
+        return (float) end($values);
     }
 
     private function percentile(array $sorted, float $p): float

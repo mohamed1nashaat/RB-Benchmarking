@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AdAccount;
+use App\Models\AdCampaign;
 use App\Models\AdMetric;
 use App\Models\Integration;
 use App\Models\Tenant;
@@ -14,50 +15,78 @@ class CalculatorForecastServiceTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** One account per CPL: spend 1,000 SAR, `leads` leads, 10 leads per 100 clicks, 1% CTR. */
-    private function seedAccounts(array $leadsPerAccount, string $industry = 'real_estate'): void
+    private array $accounts = [];
+
+    private function account(string $platform): AdAccount
     {
-        foreach ($leadsPerAccount as $i => $leads) {
+        if (! isset($this->accounts[$platform])) {
             $tenant = Tenant::factory()->create();
-            $int = Integration::factory()->create(['tenant_id' => $tenant->id, 'platform' => 'facebook']);
-            $acc = AdAccount::factory()->create(['tenant_id' => $tenant->id, 'integration_id' => $int->id, 'industry' => $industry, 'currency' => 'SAR']);
-            AdMetric::factory()->create([
-                'ad_account_id' => $acc->id, 'date' => now()->subDays(10)->toDateString(), 'platform' => 'facebook',
-                'spend' => 1000, 'clicks' => $leads * 10, 'impressions' => $leads * 1000, 'leads' => $leads, 'conversions' => $leads,
-                'blended_leads' => 0, 'instant_leads' => 0,
-            ]);
+            $int = Integration::factory()->create(['tenant_id' => $tenant->id, 'platform' => $platform]);
+            $this->accounts[$platform] = AdAccount::factory()->create(['tenant_id' => $tenant->id, 'integration_id' => $int->id, 'industry' => 'real_estate', 'currency' => 'SAR']);
         }
+
+        return $this->accounts[$platform];
     }
 
-    public function test_likely_is_the_median_and_the_funnel_is_consistent(): void
+    /** One campaign: SAR `spend`, `leads` leads, 10% of clicks become leads, 1% CTR. */
+    private function campaign(string $platform, float $spend, int $leads, string $objective = 'leads'): void
     {
-        // CPLs: 1000/50=20, 1000/40=25, 1000/25=40, 1000/20=50, 1000/100=10 → median 25
-        $this->seedAccounts([50, 40, 25, 20, 100]);
-        $r = app(CalculatorForecastService::class)->requiredBudget(200, 'real_estate', 'leads');
+        $acc = $this->account($platform);
+        $c = AdCampaign::factory()->create(['ad_account_id' => $acc->id, 'tenant_id' => $acc->tenant_id, 'objective' => $objective, 'status' => 'active']);
+        AdMetric::factory()->create([
+            'ad_account_id' => $acc->id, 'ad_campaign_id' => $c->id, 'date' => now()->subDays(10)->toDateString(), 'platform' => $platform,
+            'spend' => $spend, 'clicks' => $leads * 10, 'impressions' => $leads * 1000, 'leads' => $leads, 'conversions' => $leads,
+            'blended_leads' => 0, 'instant_leads' => 0,
+        ]);
+    }
 
+    public function test_likely_is_the_spend_weighted_median_of_lead_campaigns(): void
+    {
+        // CPLs 10, 20, 25, 40, 50 with equal spend → 25th = 20, median = 25, 75th = 40
+        foreach ([100, 50, 40, 25, 20] as $leads) {
+            $this->campaign('facebook', 1000, $leads);
+        }
+        $this->campaign('facebook', 5000, 20, 'awareness'); // incidental leads from an awareness campaign: left out
+
+        $r = app(CalculatorForecastService::class)->requiredBudget(200, 'real_estate', 'leads');
         $this->assertEqualsWithDelta(200 * 25, $r['budget']['average'], 0.01);
-        $this->assertEqualsWithDelta(200 * 20, $r['budget']['excellent'], 0.01); // 25th percentile
-        $this->assertEqualsWithDelta(200 * 40, $r['budget']['poor'], 0.01);      // 75th percentile
+        $this->assertEqualsWithDelta(200 * 20, $r['budget']['excellent'], 0.01);
+        $this->assertEqualsWithDelta(200 * 40, $r['budget']['poor'], 0.01);
+        $this->assertSame(5, $r['benchmark_info']['data_points']);
+        $this->assertSame('not a lead campaign', collect($r['evidence'])->firstWhere('spend', 5000.0)['status']);
 
         $likely = $r['predictions']['average'];
         $this->assertSame(200.0, $likely['primary_result']['value']);
-        // Same accounts' pooled ratios: 10% of clicks become leads, 1% CTR.
-        $this->assertSame(2000.0, $likely['clicks']['value']);
-        $this->assertSame(200000.0, $likely['impressions']['value']);
-        $this->assertSame(5, $r['benchmark_info']['data_points']);
-        $this->assertSame('medium', $r['benchmark_info']['confidence']);
+        $this->assertSame(2000.0, $likely['clicks']['value']);      // 10% of clicks become leads
+        $this->assertSame(200000.0, $likely['impressions']['value']); // 1% CTR
     }
 
-    public function test_accounts_with_few_leads_do_not_count_and_no_data_is_an_error_not_a_guess(): void
+    public function test_platforms_are_forecast_separately_and_blended_by_spend(): void
     {
-        $this->seedAccounts([5, 8]); // under 20 leads each
+        foreach ([100, 50, 40, 25, 20] as $leads) {
+            $this->campaign('facebook', 1000, $leads); // Meta median CPL 25, SAR 5,000 spent
+        }
+        $this->campaign('google', 5000, 500); // Google CPL 10, SAR 5,000 spent → 50/50 split
+
+        $r = app(CalculatorForecastService::class)->requiredBudget(200, 'real_estate', 'leads');
+        // results per SAR = 0.5 / 25 + 0.5 / 10 = 0.07 → 200 leads need SAR 2,857.14
+        $this->assertEqualsWithDelta(200 / 0.07, $r['budget']['average'], 0.01);
+        $byPlatform = collect($r['platform_breakdown'])->keyBy('platform');
+        $this->assertEqualsWithDelta(0.5, $byPlatform['google']['share'], 1e-9);
+        $this->assertEqualsWithDelta(200 * 10, $byPlatform['google']['alone_budget'], 0.01);
+        $this->assertEqualsWithDelta(200 * 25, $byPlatform['facebook']['alone_budget'], 0.01);
+    }
+
+    public function test_no_lead_campaigns_is_an_error_not_a_guess(): void
+    {
+        $this->campaign('facebook', 1000, 5);           // too few leads
+        $this->campaign('facebook', 5000, 80, 'awareness'); // not a lead campaign
         $this->expectExceptionMessage('Not enough data');
         app(CalculatorForecastService::class)->expectedResults(10000, 'real_estate', 'leads');
     }
 
     public function test_unsupported_objectives_say_so(): void
     {
-        $this->seedAccounts([50, 40, 25]);
         $this->expectExceptionMessage('not available yet');
         app(CalculatorForecastService::class)->expectedResults(10000, 'real_estate', 'video_views');
     }

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Livewire\Pages\Calculator;
 use App\Models\AdAccount;
+use App\Models\AdCampaign;
 use App\Models\AdMetric;
 use App\Models\IndustryBenchmark;
 use App\Models\Integration;
@@ -59,9 +60,19 @@ class CalculatorTest extends TestCase
             'country' => 'Saudi Arabia',
             'currency' => 'SAR',
         ]);
+        // The forecast works from campaigns, so the metrics belong to one lead campaign.
+        $campaign = AdCampaign::factory()->create([
+            'ad_account_id' => $account->id,
+            'tenant_id' => $tenant->id,
+            'objective' => 'leads',
+            'funnel_stage' => 'BOF',
+            'user_journey' => 'landing_page',
+            'status' => 'active',
+        ]);
 
         AdMetric::factory()->create([
             'ad_account_id' => $account->id,
+            'ad_campaign_id' => $campaign->id,
             'date' => now()->subDays(30)->toDateString(),
             'platform' => 'facebook',
             'objective' => 'leads',
@@ -76,6 +87,7 @@ class CalculatorTest extends TestCase
 
         AdMetric::factory()->create([
             'ad_account_id' => $account->id,
+            'ad_campaign_id' => $campaign->id,
             'date' => now()->subDays(60)->toDateString(),
             'platform' => 'facebook',
             'objective' => 'leads',

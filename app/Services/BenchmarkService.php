@@ -39,51 +39,43 @@ class BenchmarkService
     }
 
     /**
-     * Apply metric-level filters to a query builder
-     */
-    private function applyMetricFilters($query, string $dateFrom, string $dateTo, array $filters): void
-    {
-        $query->whereBetween('date', [$dateFrom, $dateTo]);
-
-        if (!empty($filters['platform'])) {
-            $platforms = is_array($filters['platform']) ? $filters['platform'] : [$filters['platform']];
-            $query->whereIn('platform', $platforms);
-        }
-        if (!empty($filters['objective'])) {
-            $objectives = is_array($filters['objective']) ? $filters['objective'] : [$filters['objective']];
-            $query->whereIn('objective', $objectives);
-        }
-        if (!empty($filters['funnel_stage'])) {
-            $stages = is_array($filters['funnel_stage']) ? $filters['funnel_stage'] : [$filters['funnel_stage']];
-            $query->whereIn('funnel_stage', $stages);
-        }
-        if (!empty($filters['user_journey'])) {
-            $journeys = is_array($filters['user_journey']) ? $filters['user_journey'] : [$filters['user_journey']];
-            $query->whereIn('user_journey', $journeys);
-        }
-        if (isset($filters['has_pixel_data'])) {
-            $query->where('has_pixel_data', $filters['has_pixel_data']);
-        }
-    }
-
-    /**
      * Apply metric-level filters to a query builder (DB facade style).
      */
     private function applyMetricFiltersToBuilder($query, string $dateFrom, string $dateTo, array $filters, string $tableAlias = 'm'): void
     {
         $query->whereBetween("{$tableAlias}.date", [$dateFrom, $dateTo]);
+        // Syncs store a daily snapshot, not additive revisions. Legacy checksums
+        // left multiple rows for the same campaign/day; count the latest once.
+        $query->whereNotExists(function ($newer) use ($tableAlias) {
+            $newer->selectRaw('1')->from('ad_metrics as newer_metric')
+                ->whereColumn('newer_metric.ad_account_id', "{$tableAlias}.ad_account_id")
+                ->where(function ($platform) use ($tableAlias) {
+                    $platform->whereColumn('newer_metric.platform', "{$tableAlias}.platform")
+                        ->orWhere(function ($missing) use ($tableAlias) {
+                            $missing->whereNull('newer_metric.platform')->whereNull("{$tableAlias}.platform");
+                        });
+                })
+                ->whereColumn('newer_metric.date', "{$tableAlias}.date")
+                ->where(function ($campaign) use ($tableAlias) {
+                    $campaign->whereColumn('newer_metric.ad_campaign_id', "{$tableAlias}.ad_campaign_id")
+                        ->orWhere(function ($missing) use ($tableAlias) {
+                            $missing->whereNull('newer_metric.ad_campaign_id')->whereNull("{$tableAlias}.ad_campaign_id");
+                        });
+                })
+                ->where(function ($latest) use ($tableAlias) {
+                    $newerDate = "COALESCE(newer_metric.updated_at, newer_metric.created_at, '1970-01-01 00:00:00')";
+                    $currentDate = "COALESCE({$tableAlias}.updated_at, {$tableAlias}.created_at, '1970-01-01 00:00:00')";
+                    $latest->whereRaw("{$newerDate} > {$currentDate}")
+                        ->orWhere(function ($tie) use ($tableAlias, $newerDate, $currentDate) {
+                            $tie->whereRaw("{$newerDate} = {$currentDate}")->whereColumn('newer_metric.id', '>', "{$tableAlias}.id");
+                        });
+                });
+        });
+
 
         if (!empty($filters['platform'])) {
             $platforms = is_array($filters['platform']) ? $filters['platform'] : [$filters['platform']];
             $query->whereIn("{$tableAlias}.platform", $platforms);
-        }
-        if (!empty($filters['objective'])) {
-            $objectives = is_array($filters['objective']) ? $filters['objective'] : [$filters['objective']];
-            $query->whereIn("{$tableAlias}.objective", $objectives);
-        }
-        if (!empty($filters['funnel_stage'])) {
-            $stages = is_array($filters['funnel_stage']) ? $filters['funnel_stage'] : [$filters['funnel_stage']];
-            $query->whereIn("{$tableAlias}.funnel_stage", $stages);
         }
         if (!empty($filters['user_journey'])) {
             $journeys = is_array($filters['user_journey']) ? $filters['user_journey'] : [$filters['user_journey']];
@@ -91,6 +83,55 @@ class BenchmarkService
         }
         if (isset($filters['has_pixel_data'])) {
             $query->where("{$tableAlias}.has_pixel_data", $filters['has_pixel_data']);
+        }
+    }
+
+    /** SQL dimensions shared by row labels, filters, and filter choices (aliases a/c/m). */
+    public function dimensionExpressions(): array
+    {
+        return [
+            'category' => "COALESCE(CASE WHEN c.inherit_category_from_account = 0 AND c.category IS NOT NULL AND c.category != '' THEN c.category ELSE a.category END, a.category, '-')",
+            'sub_category' => "COALESCE(NULLIF(c.sub_industry, ''), NULLIF(a.sub_industry, ''), '-')",
+            'funnel_stage' => "COALESCE(c.funnel_stage, m.funnel_stage, CASE m.objective WHEN 'awareness' THEN 'TOF' WHEN 'leads' THEN 'BOF' WHEN 'sales' THEN 'BOF' WHEN 'calls' THEN 'BOF' END, '-')",
+            'objective' => "COALESCE(c.objective, m.objective, '-')",
+            'country' => "COALESCE(NULLIF(a.country, ''), '-')",
+        ];
+    }
+
+    /** Apply the canonical daily snapshots and dimensions to a joined metrics query. */
+    public function constrainMetrics($query, string $dateFrom, string $dateTo, array $filters = []): void
+    {
+        $this->applyMetricFiltersToBuilder($query, $dateFrom, $dateTo, $filters);
+        $this->applyDimensionFilters($query, $filters);
+        if (!empty($filters['country'])) {
+            $query->whereIn(DB::raw($this->dimensionExpressions()['country']), (array) $filters['country']);
+        }
+        if (!empty($filters['platform'])) {
+            $query->whereExists(function ($integration) use ($filters) {
+                $integration->selectRaw('1')->from('integrations as i')
+                    ->whereColumn('i.id', 'a.integration_id')->whereIn('i.platform', (array) $filters['platform']);
+            });
+        }
+    }
+
+    /** Apply the same effective dimensions to totals, detail rows and forecasts. */
+    private function applyDimensionFilters($query, array $filters): void
+    {
+        $query->whereNull('a.deleted_at');
+        $rowExpressions = $this->dimensionExpressions();
+        foreach ($filters['row_scope'] ?? [] as $dimension => $value) {
+            if (isset($rowExpressions[$dimension])) {
+                $query->where(DB::raw($rowExpressions[$dimension]), $value);
+            }
+        }
+
+        if (!empty($filters['industry'])) {
+            $query->whereIn('a.industry', (array) $filters['industry']);
+        }
+        foreach (['category', 'sub_category', 'funnel_stage', 'objective'] as $dimension) {
+            if (!empty($filters[$dimension])) {
+                $query->whereIn(DB::raw($rowExpressions[$dimension]), (array) $filters[$dimension]);
+            }
         }
     }
 
@@ -128,18 +169,8 @@ class BenchmarkService
             $query->whereIn('a.country', $countries);
         }
 
-        // Exclude short-lived campaigns (< 7 active days) — they are anomalies that skew benchmarks.
-        // Metrics with no campaign_id are kept (account-level data).
-        $validCampaigns = DB::table('ad_metrics')
-            ->selectRaw('ad_campaign_id')
-            ->whereNotNull('ad_campaign_id')
-            ->whereBetween('date', [$dateFrom, $dateTo])
-            ->groupBy('ad_campaign_id')
-            ->havingRaw('COUNT(DISTINCT date) >= 7');
-        $query->where(function ($q) use ($validCampaigns) {
-            $q->whereNull('m.ad_campaign_id')
-              ->orWhereIn('m.ad_campaign_id', $validCampaigns);
-        });
+        $query->leftJoin('ad_campaigns as c', 'c.id', '=', 'm.ad_campaign_id');
+        $this->applyDimensionFilters($query, $filters);
 
         $rows = $query->groupBy('m.ad_account_id', 'account_currency')->get();
 
@@ -163,13 +194,13 @@ class BenchmarkService
                 'total_conversions' => $totalConversions,
                 'total_purchases' => $totalPurchases,
                 'total_installs' => $totalInstalls,
-                'ctr' => $totalImpressions > 0 ? ($totalClicks / $totalImpressions) * 100 : 0,
-                'cpc' => $totalClicks > 0 ? $totalSpend / $totalClicks : 0,
-                'cpm' => $totalImpressions > 0 ? ($totalSpend / $totalImpressions) * 1000 : 0,
-                'cvr' => $totalClicks > 0 ? ($totalLeads / $totalClicks) * 100 : 0,
-                'cpl' => $totalLeads > 0 ? $totalSpend / $totalLeads : 0,
-                'cpa' => $totalPurchases > 0 ? $totalSpend / $totalPurchases : 0,
-                'cpi' => $totalInstalls > 0 ? $totalSpend / $totalInstalls : 0,
+                'ctr' => $totalImpressions > 0 ? ($totalClicks / $totalImpressions) * 100 : null,
+                'cpc' => $totalClicks > 0 ? $totalSpend / $totalClicks : null,
+                'cpm' => $totalImpressions > 0 ? ($totalSpend / $totalImpressions) * 1000 : null,
+                'cvr' => $totalClicks > 0 ? ($totalConversions / $totalClicks) * 100 : null,
+                'cpl' => $totalLeads > 0 ? $totalSpend / $totalLeads : null,
+                'cpa' => $totalPurchases > 0 ? $totalSpend / $totalPurchases : null,
+                'cpi' => $totalInstalls > 0 ? $totalSpend / $totalInstalls : null,
             ];
         }
 
@@ -198,24 +229,10 @@ class BenchmarkService
                 DB::raw("{$groupField} as group_key"),
                 'a.id as ad_account_id',
                 DB::raw("COALESCE(a.account_config->>'$.currency', a.currency, 'USD') as account_currency"),
-                DB::raw("COALESCE(
-                    CASE WHEN c.inherit_category_from_account = 0 AND c.category IS NOT NULL AND c.category != '' THEN c.category ELSE a.category END,
-                    a.category,
-                    '-'
-                ) as category"),
-                DB::raw("COALESCE(c.sub_industry, '-') as sub_category"),
-                DB::raw("COALESCE(
-                    c.funnel_stage,
-                    m.funnel_stage,
-                    CASE m.objective
-                        WHEN 'awareness' THEN 'TOF'
-                        WHEN 'leads' THEN 'BOF'
-                        WHEN 'sales' THEN 'BOF'
-                        WHEN 'calls' THEN 'BOF'
-                    END,
-                    '-'
-                ) as funnel_stage"),
-                DB::raw("COALESCE(c.objective, m.objective, '-') as objective"),
+                DB::raw($this->dimensionExpressions()['category'] . ' as category'),
+                DB::raw($this->dimensionExpressions()['sub_category'] . ' as sub_category'),
+                DB::raw($this->dimensionExpressions()['funnel_stage'] . ' as funnel_stage'),
+                DB::raw($this->dimensionExpressions()['objective'] . ' as objective'),
                 'a.country',
                 DB::raw('SUM(m.spend) as total_spend_raw'),
                 DB::raw('SUM(m.impressions) as total_impressions'),
@@ -240,17 +257,8 @@ class BenchmarkService
             $query->whereIn('a.country', $countries);
         }
 
-        // Exclude short-lived campaigns (< 7 active days) — anomalies that skew benchmarks.
-        $validCampaigns = DB::table('ad_metrics')
-            ->selectRaw('ad_campaign_id')
-            ->whereNotNull('ad_campaign_id')
-            ->whereBetween('date', [$dateFrom, $dateTo])
-            ->groupBy('ad_campaign_id')
-            ->havingRaw('COUNT(DISTINCT date) >= 7');
-        $query->where(function ($q) use ($validCampaigns) {
-            $q->whereNull('m.ad_campaign_id')
-              ->orWhereIn('m.ad_campaign_id', $validCampaigns);
-        });
+
+        $this->applyDimensionFilters($query, $filters);
 
         $rows = $query
             ->groupByRaw('1, 2, 3, 4, 5, 6, 7, 8')
@@ -259,7 +267,7 @@ class BenchmarkService
         // Re-aggregate by group_key → (category, sub_category, funnel_stage)
         $buckets = [];
         foreach ($rows as $row) {
-            $groupKey = $groupBy === 'tenant_id' ? $row->group_key : ($row->group_key ?? 'Uncategorized');
+            $groupKey = $groupBy === 'tenant_id' ? ($row->group_key ?? 'unassigned') : ($row->group_key ?? 'Uncategorized');
             $key = "{$groupKey}|{$row->category}|{$row->sub_category}|{$row->funnel_stage}|{$row->objective}";
             $spend = $this->currencyService->convertToSAR((float) $row->total_spend_raw, $row->account_currency);
 
@@ -289,18 +297,12 @@ class BenchmarkService
             $buckets[$key]['total_purchases'] += (int) $row->total_purchases;
             $buckets[$key]['total_installs'] += (int) $row->total_installs;
 
-            if ($row->country) {
-                $buckets[$key]['countries'][$row->country] = true;
-            }
+            $buckets[$key]['countries'][$row->country ?: '-'] = true;
         }
 
         // Build final sub-rows
         $grouped = [];
         foreach ($buckets as $bucket) {
-            if ($bucket['total_spend'] <= 0) {
-                continue;
-            }
-
             $s = $bucket['total_spend'];
             $imp = $bucket['total_impressions'];
             $cl = $bucket['total_clicks'];
@@ -325,13 +327,13 @@ class BenchmarkService
                 'total_conversions' => $bucket['total_conversions'],
                 'total_purchases' => $pu,
                 'total_installs' => $ins,
-                'ctr' => $imp > 0 ? ($cl / $imp) * 100 : 0,
-                'cpc' => $cl > 0 ? $s / $cl : 0,
-                'cpm' => $imp > 0 ? ($s / $imp) * 1000 : 0,
-                'cvr' => $cl > 0 ? ($le / $cl) * 100 : 0,
-                'cpl' => $le > 0 ? $s / $le : 0,
-                'cpa' => $pu > 0 ? $s / $pu : 0,
-                'cpi' => $ins > 0 ? $s / $ins : 0,
+                'ctr' => $imp > 0 ? ($cl / $imp) * 100 : null,
+                'cpc' => $cl > 0 ? $s / $cl : null,
+                'cpm' => $imp > 0 ? ($s / $imp) * 1000 : null,
+                'cvr' => $cl > 0 ? ($bucket['total_conversions'] / $cl) * 100 : null,
+                'cpl' => $le > 0 ? $s / $le : null,
+                'cpa' => $pu > 0 ? $s / $pu : null,
+                'cpi' => $ins > 0 ? $s / $ins : null,
             ];
         }
 
@@ -352,9 +354,8 @@ class BenchmarkService
 
         $query = DB::table('ad_metrics as m')
             ->join('ad_accounts as a', 'a.id', '=', 'm.ad_account_id')
-            ->select($selectGroup, 'm.objective')
+            ->select($selectGroup, DB::raw($this->dimensionExpressions()['objective'] . ' as objective'))
             ->whereBetween('m.date', [$dateFrom, $dateTo])
-            ->whereNotNull('m.objective')
             ->distinct();
 
         $this->applyMetricFiltersToBuilder($query, $dateFrom, $dateTo, $filters, 'm');
@@ -370,15 +371,19 @@ class BenchmarkService
             $query->whereIn('a.country', $countries);
         }
 
+        $query->leftJoin('ad_campaigns as c', 'c.id', '=', 'm.ad_campaign_id');
+        $this->applyDimensionFilters($query, $filters);
         $rows = $query->get();
 
         $grouped = [];
         foreach ($rows as $row) {
-            $key = $groupBy === 'tenant_id' ? $row->tenant_id : ($row->industry ?? 'Uncategorized');
+            $key = $groupBy === 'tenant_id' ? ($row->tenant_id ?? 'unassigned') : ($row->industry ?? 'Uncategorized');
             if (!isset($grouped[$key])) {
                 $grouped[$key] = [];
             }
-            $grouped[$key][$row->objective] = true;
+            if ($row->objective !== '-') {
+                $grouped[$key][$row->objective] = true;
+            }
         }
 
         // Convert to simple arrays
@@ -396,14 +401,20 @@ class BenchmarkService
     private function loadAllAccountsWithMetrics(string $dateFrom, string $dateTo, array $filters = [], bool $withTenant = false): Collection
     {
         $campaignColumns = [
-            'id', 'ad_account_id', 'category', 'inherit_category_from_account',
+            'id', 'ad_account_id', 'name', 'status', 'category', 'inherit_category_from_account',
             'sub_industry', 'funnel_stage', 'objective',
         ];
 
+        $campaignQuery = DB::table('ad_metrics as m')
+            ->join('ad_accounts as a', 'a.id', '=', 'm.ad_account_id')
+            ->leftJoin('ad_campaigns as c', 'c.id', '=', 'm.ad_campaign_id');
+        $this->constrainMetrics($campaignQuery, $dateFrom, $dateTo, $filters);
+        $accountIds = (clone $campaignQuery)->distinct()->pluck('m.ad_account_id')->all();
+        $campaignIds = $campaignQuery->whereNotNull('m.ad_campaign_id')->distinct()->pluck('m.ad_campaign_id')->all();
         $eagerLoads = [
-            'adCampaigns' => function ($q) use ($campaignColumns) {
+            'adCampaigns' => function ($q) use ($campaignColumns, $campaignIds) {
                 $q->withoutGlobalScope(TenantScope::class)
-                  ->select($campaignColumns);
+                  ->whereIn('id', $campaignIds)->select($campaignColumns);
             },
         ];
 
@@ -411,27 +422,8 @@ class BenchmarkService
             $eagerLoads[] = 'tenant';
         }
 
-        $query = AdAccount::withoutGlobalScope(TenantScope::class)
-            ->with($eagerLoads)
-            ->whereHas('adMetrics', function ($q) use ($dateFrom, $dateTo, $filters) {
-                $q->withoutGlobalScope(TenantScope::class);
-                $this->applyMetricFilters($q, $dateFrom, $dateTo, $filters);
-            });
-
-        if (!empty($filters['platform'])) {
-            $platforms = is_array($filters['platform']) ? $filters['platform'] : [$filters['platform']];
-            $query->whereHas('integration', function ($q) use ($platforms) {
-                $q->withoutGlobalScope(TenantScope::class);
-                $q->whereIn('platform', $platforms);
-            });
-        }
-
-        if (!empty($filters['country'])) {
-            $countries = is_array($filters['country']) ? $filters['country'] : [$filters['country']];
-            $query->whereIn('country', $countries);
-        }
-
-        return $query->get();
+        return AdAccount::withoutGlobalScope(TenantScope::class)
+            ->with($eagerLoads)->whereIn('id', $accountIds)->get();
     }
 
     /**
@@ -475,6 +467,15 @@ class BenchmarkService
         return $benchmarks;
     }
 
+    /** Linear interpolation on sorted samples, using rank (n - 1) × p. */
+    private function percentile(array $sortedValues, float $percentile): float
+    {
+        $rank = (count($sortedValues) - 1) * $percentile;
+        $lower = (int) floor($rank);
+        $upper = (int) ceil($rank);
+        return $sortedValues[$lower] + ($sortedValues[$upper] - $sortedValues[$lower]) * ($rank - $lower);
+    }
+
     /**
      * Remove statistical outliers using IQR method with domain-specific thresholds
      */
@@ -485,13 +486,8 @@ class BenchmarkService
         }
 
         sort($values);
-        $count = count($values);
-
-        // Calculate Q1 and Q3
-        $q1Index = floor($count * 0.25);
-        $q3Index = floor($count * 0.75);
-        $q1 = $values[$q1Index];
-        $q3 = $values[$q3Index];
+        $q1 = $this->percentile($values, 0.25);
+        $q3 = $this->percentile($values, 0.75);
 
         // Calculate IQR
         $iqr = $q3 - $q1;
@@ -617,13 +613,9 @@ class BenchmarkService
                             $p50 = $avgVal;
                             $p75 = $maxVal;
                         } else {
-                            // Standard percentile calculation for 4+ data points
-                            $p25Index = max(0, floor($count * 0.25) - 1);
-                            $p50Index = max(0, floor($count * 0.50) - 1);
-                            $p75Index = max(0, floor($count * 0.75) - 1);
-                            $minVal = round($values[$p25Index], 2);
-                            $avgVal = round($values[$p50Index], 2);
-                            $maxVal = round($values[$p75Index], 2);
+                            $minVal = round($this->percentile($values, 0.25), 2);
+                            $avgVal = round($this->percentile($values, 0.50), 2);
+                            $maxVal = round($this->percentile($values, 0.75), 2);
                             $p25 = $minVal;
                             $p50 = $avgVal;
                             $p75 = $maxVal;
@@ -662,13 +654,31 @@ class BenchmarkService
         return $benchmarks;
     }
 
+    /** Account detail rows use exactly the same daily metrics as the comparison. */
+    public function getBenchmarkAccounts(string $dateFrom, string $dateTo, array $filters = []): Collection
+    {
+        $aggregates = $this->loadAccountAggregates($dateFrom, $dateTo, $filters);
+        $accounts = $this->loadAllAccountsWithMetrics($dateFrom, $dateTo, $filters);
+        $visibleIds = AdAccount::query()->whereIn('id', array_keys($aggregates))->pluck('id')->all();
+        return $accounts->whereIn('id', $visibleIds)->filter(fn ($account) => isset($aggregates[$account->id]))
+            ->each(fn ($account) => $account->setAttribute('benchmark_metrics', $aggregates[$account->id]));
+    }
+
+    public function forgetCachedBenchmarks(string $dateFrom, string $dateTo, array $filters = []): void
+    {
+        $suffix = md5($dateFrom.$dateTo.json_encode($filters));
+        foreach (['benchmarks:v7:', 'benchmarks:v7:global:', 'benchmarks:v7:client:'] as $prefix) {
+            Cache::forget($prefix.$suffix);
+        }
+    }
+
     /**
      * Get benchmark data for all accounts grouped by industry.
      * Uses SQL aggregation + 15-minute cache to avoid loading raw metrics.
      */
     public function getIndustryBenchmarks(string $dateFrom, string $dateTo, array $filters = []): array
     {
-        $cacheKey = 'benchmarks:' . md5($dateFrom . $dateTo . json_encode($filters));
+        $cacheKey = 'benchmarks:v7:' . md5($dateFrom . $dateTo . json_encode($filters));
 
         return Cache::remember($cacheKey, 900, function () use ($dateFrom, $dateTo, $filters) {
             $prevLimit = ini_get('memory_limit');
@@ -696,8 +706,8 @@ class BenchmarkService
 
                 $results = [];
 
-                foreach ($industryBenchmarks as $industry => $benchmarks) {
-                    $industryAccounts = $grouped->get($industry, collect());
+                foreach ($grouped as $industry => $industryAccounts) {
+                    $benchmarks = $industryBenchmarks[$industry] ?? [];
 
                     if ($industryAccounts->isEmpty()) {
                         continue;
@@ -712,8 +722,13 @@ class BenchmarkService
 
                     // Compare with dynamic benchmarks
                     $comparison = [];
-                    foreach ($benchmarks as $metric => $benchmark) {
+                    foreach (['ctr', 'cpc', 'cpm', 'cvr', 'cpl', 'cpa', 'cpi'] as $metric) {
+                        $benchmark = $benchmarks[$metric] ?? null;
                         $actualValue = $actualMetrics[$metric] ?? null;
+                        if ($benchmark === null) {
+                            $comparison[$metric] = ['actual' => $actualValue, 'benchmark' => null, 'performance' => null, 'status' => 'no_benchmark'];
+                            continue;
+                        }
                         $performanceScore = $this->calculatePerformanceScore($actualValue, $benchmark, $metric);
                         $status = $this->getPerformanceStatus($actualValue, $benchmark, $metric);
 
@@ -749,6 +764,7 @@ class BenchmarkService
                         'total_clicks' => $actualMetrics['total_clicks'] ?? 0,
                         'total_leads' => $actualMetrics['total_leads'] ?? 0,
                         'total_conversions' => $actualMetrics['total_conversions'] ?? 0,
+                        'total_purchases' => $actualMetrics['total_purchases'] ?? 0,
                         'total_installs' => $actualMetrics['total_installs'] ?? 0,
                         'country' => $this->aggregateDimensionalField($industryAccounts, 'country'),
                         'category' => $this->aggregateDimensionalField($industryAccounts, 'category'),
@@ -775,7 +791,7 @@ class BenchmarkService
      */
     public function getGlobalBenchmarks(string $dateFrom, string $dateTo, array $filters = []): array
     {
-        $cacheKey = 'benchmarks:global:' . md5($dateFrom . $dateTo . json_encode($filters));
+        $cacheKey = 'benchmarks:v7:global:' . md5($dateFrom . $dateTo . json_encode($filters));
 
         return Cache::remember($cacheKey, 900, function () use ($dateFrom, $dateTo, $filters) {
             $accountAggregates = $this->loadAccountAggregates($dateFrom, $dateTo, $filters);
@@ -789,7 +805,7 @@ class BenchmarkService
      */
     public function getClientBenchmarks(string $dateFrom, string $dateTo, array $filters = []): array
     {
-        $cacheKey = 'benchmarks:client:' . md5($dateFrom . $dateTo . json_encode($filters));
+        $cacheKey = 'benchmarks:v7:client:' . md5($dateFrom . $dateTo . json_encode($filters));
 
         return Cache::remember($cacheKey, 900, function () use ($dateFrom, $dateTo, $filters) {
             $prevLimit = ini_get('memory_limit');
@@ -807,7 +823,7 @@ class BenchmarkService
 
                 // Load accounts with tenant for dimensional fields and campaign counts
                 $allAccounts = $this->loadAllAccountsWithMetrics($dateFrom, $dateTo, $filters, withTenant: true);
-                $grouped = $allAccounts->groupBy('tenant_id');
+                $grouped = $allAccounts->groupBy(fn ($account) => $account->tenant_id ?? 'unassigned');
 
                 // Apply category/sub-category filters
                 $grouped = $this->applyCategoryFilters($accountAggregates, $subRowAggregates, $objectivesByTenant, $allAccounts, $grouped, $filters, 'tenant_id');
@@ -824,10 +840,6 @@ class BenchmarkService
 
                     $actualMetrics = $this->calculateIndustryActualMetrics($tenantAggregates);
 
-                    if ($actualMetrics['total_spend'] <= 0) {
-                        continue;
-                    }
-
                     $metrics = ['ctr', 'cpc', 'cpm', 'cvr', 'cpl', 'cpa', 'cpi'];
                     $comparison = [];
                     foreach ($metrics as $metric) {
@@ -843,7 +855,9 @@ class BenchmarkService
                     $objectives = $objectivesByTenant[$tenantId] ?? [];
                     $objectiveValue = count($objectives) === 1 ? ucfirst($objectives[0]) : (empty($objectives) ? null : __('Mixed'));
 
-                    $results[$clientName] = [
+                    $results[$tenantId ?? 'unassigned'] = [
+                        'group_key' => $tenantId,
+                        'tenant_id' => $tenantId === 'unassigned' ? null : $tenantId,
                         'industry' => $clientName,
                         'accounts_count' => $accounts->count(),
                         'campaigns_count' => $accounts->sum(fn($a) => $a->adCampaigns ? $a->adCampaigns->count() : 0),
@@ -853,6 +867,7 @@ class BenchmarkService
                         'total_clicks' => $actualMetrics['total_clicks'] ?? 0,
                         'total_leads' => $actualMetrics['total_leads'] ?? 0,
                         'total_conversions' => $actualMetrics['total_conversions'] ?? 0,
+                        'total_purchases' => $actualMetrics['total_purchases'] ?? 0,
                         'total_installs' => $actualMetrics['total_installs'] ?? 0,
                         'country' => $this->aggregateDimensionalField($accounts, 'country'),
                         'category' => $this->aggregateDimensionalField($accounts, 'category'),
@@ -1042,13 +1057,13 @@ class BenchmarkService
             'total_conversions' => $totalConversions,
             'total_purchases' => $totalPurchases,
             'total_installs' => $totalInstalls,
-            'ctr' => $totalImpressions > 0 ? ($totalClicks / $totalImpressions) * 100 : 0,
-            'cpc' => $totalClicks > 0 ? $totalSpend / $totalClicks : 0,
-            'cpm' => $totalImpressions > 0 ? ($totalSpend / $totalImpressions) * 1000 : 0,
-            'cvr' => $totalClicks > 0 ? ($totalLeads / $totalClicks) * 100 : 0,
-            'cpl' => $totalLeads > 0 ? $totalSpend / $totalLeads : 0,
-            'cpa' => $totalPurchases > 0 ? $totalSpend / $totalPurchases : 0,
-            'cpi' => $totalInstalls > 0 ? $totalSpend / $totalInstalls : 0,
+            'ctr' => $totalImpressions > 0 ? ($totalClicks / $totalImpressions) * 100 : null,
+            'cpc' => $totalClicks > 0 ? $totalSpend / $totalClicks : null,
+            'cpm' => $totalImpressions > 0 ? ($totalSpend / $totalImpressions) * 1000 : null,
+            'cvr' => $totalClicks > 0 ? ($totalConversions / $totalClicks) * 100 : null,
+            'cpl' => $totalLeads > 0 ? $totalSpend / $totalLeads : null,
+            'cpa' => $totalPurchases > 0 ? $totalSpend / $totalPurchases : null,
+            'cpi' => $totalInstalls > 0 ? $totalSpend / $totalInstalls : null,
         ];
     }
 
@@ -1081,13 +1096,13 @@ class BenchmarkService
             'total_conversions' => $totalConversions,
             'total_purchases' => $totalPurchases,
             'total_installs' => $totalInstalls,
-            'ctr' => $totalImpressions > 0 ? ($totalClicks / $totalImpressions) * 100 : 0,
-            'cpc' => $totalClicks > 0 ? $totalSpend / $totalClicks : 0,
-            'cpm' => $totalImpressions > 0 ? ($totalSpend / $totalImpressions) * 1000 : 0,
-            'cvr' => $totalClicks > 0 ? ($totalLeads / $totalClicks) * 100 : 0,
-            'cpl' => $totalLeads > 0 ? $totalSpend / $totalLeads : 0,
-            'cpa' => $totalPurchases > 0 ? $totalSpend / $totalPurchases : 0,
-            'cpi' => $totalInstalls > 0 ? $totalSpend / $totalInstalls : 0,
+            'ctr' => $totalImpressions > 0 ? ($totalClicks / $totalImpressions) * 100 : null,
+            'cpc' => $totalClicks > 0 ? $totalSpend / $totalClicks : null,
+            'cpm' => $totalImpressions > 0 ? ($totalSpend / $totalImpressions) * 1000 : null,
+            'cvr' => $totalClicks > 0 ? ($totalConversions / $totalClicks) * 100 : null,
+            'cpl' => $totalLeads > 0 ? $totalSpend / $totalLeads : null,
+            'cpa' => $totalPurchases > 0 ? $totalSpend / $totalPurchases : null,
+            'cpi' => $totalInstalls > 0 ? $totalSpend / $totalInstalls : null,
         ];
     }
 
@@ -1752,28 +1767,24 @@ class BenchmarkService
      */
     private function applyCategoryFilters(array &$accountAggregates, array &$subRowAggregates, array &$objectivesByGroup, Collection &$allAccounts, Collection $grouped, array $filters, string $groupBy = 'industry'): Collection
     {
-        if (empty($filters['category']) && empty($filters['sub_category'])) {
-            return $grouped;
-        }
-
-        $allAccounts = $allAccounts->filter(fn ($a) => $this->accountMatchesCategoryFilters($a, $filters));
+        $allAccounts = $allAccounts->filter(fn ($a) => isset($accountAggregates[$a->id]));
 
         $grouped = $groupBy === 'tenant_id'
-            ? $allAccounts->groupBy('tenant_id')
+            ? $allAccounts->groupBy(fn ($account) => $account->tenant_id ?? 'unassigned')
             : $allAccounts->groupBy(fn ($a) => $a->industry ?? 'Uncategorized');
 
         $filteredAccountIds = $allAccounts->pluck('id')->toArray();
         $accountAggregates = array_intersect_key($accountAggregates, array_flip($filteredAccountIds));
 
-        $filteredKeys = array_keys($grouped);
+        $filteredKeys = $grouped->keys()->all();
         $objectivesByGroup = array_intersect_key($objectivesByGroup, array_flip($filteredKeys));
 
         foreach ($subRowAggregates as $groupKey => &$subRows) {
             $subRows = array_filter($subRows, function ($sr) use ($filters) {
-                if (!empty($filters['category']) && !in_array($sr['category'], $filters['category'])) {
+                if (!empty($filters['category']) && !in_array($sr['category'], (array) $filters['category'], true)) {
                     return false;
                 }
-                if (!empty($filters['sub_category']) && !in_array($sr['sub_category'], $filters['sub_category'])) {
+                if (!empty($filters['sub_category']) && !in_array($sr['sub_category'], (array) $filters['sub_category'], true)) {
                     return false;
                 }
                 return true;
