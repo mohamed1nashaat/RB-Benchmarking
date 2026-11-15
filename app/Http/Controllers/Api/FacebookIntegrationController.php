@@ -545,12 +545,7 @@ class FacebookIntegrationController extends Controller
      */
     private function mapFacebookObjective(string $facebookObjective): string
     {
-        return match (strtoupper($facebookObjective)) {
-            'REACH', 'BRAND_AWARENESS', 'IMPRESSIONS' => 'awareness',
-            'LEAD_GENERATION', 'MESSAGES', 'CONVERSIONS' => 'leads', 
-            'PURCHASES', 'CATALOG_SALES' => 'sales',
-            'CALLS', 'PHONE_CALLS' => 'calls',
-            default => 'awareness',
-        };
+        // One shared mapping for every sync (current and legacy objective names).
+        return \App\Services\CampaignClassifier::platformObjective('facebook', $facebookObjective)['objective'] ?? 'awareness';
     }
 }

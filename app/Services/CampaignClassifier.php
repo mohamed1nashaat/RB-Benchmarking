@@ -173,6 +173,63 @@ class CampaignClassifier
         return AdCampaign::funnelStageFromName($name) ?? AdCampaign::funnelStageForObjective($objective);
     }
 
+    /**
+     * The advertiser's own campaign objective on Meta, Snapchat or TikTok, mapped to the
+     * stored objective set and the funnel stage it implies. Covers current names
+     * (OUTCOME_LEADS, OUTCOME_SALES, …) and legacy ones; unknown → null.
+     *
+     * @return array{objective: string, funnel: string}|null
+     */
+    public static function platformObjective(?string $platform, ?string $raw): ?array
+    {
+        $raw = strtoupper(trim((string) $raw));
+        if ($raw === '') {
+            return null;
+        }
+        $map = [
+            // awareness / reach → TOF
+            'OUTCOME_AWARENESS' => ['awareness', 'TOF'], 'REACH' => ['awareness', 'TOF'], 'BRAND_AWARENESS' => ['awareness', 'TOF'],
+            'IMPRESSIONS' => ['awareness', 'TOF'], 'AWARENESS' => ['awareness', 'TOF'], 'PIXEL_REACH' => ['awareness', 'TOF'],
+            'RF_REACH' => ['awareness', 'TOF'], 'STORY_OPENS' => ['awareness', 'TOF'],
+            // engagement / video → TOF
+            'OUTCOME_ENGAGEMENT' => ['engagement', 'TOF'], 'POST_ENGAGEMENT' => ['engagement', 'TOF'], 'PAGE_LIKES' => ['engagement', 'TOF'],
+            'EVENT_RESPONSES' => ['engagement', 'TOF'], 'VIDEO_VIEWS' => ['engagement', 'TOF'], 'ENGAGEMENT' => ['engagement', 'TOF'],
+            'AWARENESS_AND_ENGAGEMENT' => ['engagement', 'TOF'],
+            // traffic → stored as awareness (as the other syncs do), but middle of funnel
+            'OUTCOME_TRAFFIC' => ['awareness', 'MOF'], 'LINK_CLICKS' => ['awareness', 'MOF'], 'TRAFFIC' => ['awareness', 'MOF'],
+            'DRIVE_TRAFFIC' => ['awareness', 'MOF'], 'WEB_VIEW' => ['awareness', 'MOF'],
+            // leads → BOF
+            'OUTCOME_LEADS' => ['leads', 'BOF'], 'LEAD_GENERATION' => ['leads', 'BOF'], 'LEADS' => ['leads', 'BOF'],
+            'MESSAGES' => ['leads', 'BOF'], 'CONVERSIONS' => ['leads', 'BOF'],
+            // sales → BOF
+            'OUTCOME_SALES' => ['sales', 'BOF'], 'PURCHASES' => ['sales', 'BOF'], 'CATALOG_SALES' => ['sales', 'BOF'],
+            'PRODUCT_CATALOG_SALES' => ['sales', 'BOF'], 'SALES' => ['sales', 'BOF'], 'WEB_CONVERSION' => ['sales', 'BOF'],
+            'WEB_CONVERSIONS' => ['sales', 'BOF'], 'PIXEL_PURCHASE' => ['sales', 'BOF'], 'PRODUCT_SALES' => ['sales', 'BOF'],
+            // apps → stored as leads (no app objective in the stored set)
+            'OUTCOME_APP_PROMOTION' => ['leads', 'BOF'], 'APP_INSTALLS' => ['leads', 'BOF'], 'APP_INSTALL' => ['leads', 'BOF'],
+            'APP_PROMOTION' => ['leads', 'BOF'],
+            // calls
+            'CALLS' => ['calls', 'BOF'], 'PHONE_CALLS' => ['calls', 'BOF'],
+        ];
+        if (! isset($map[$raw])) {
+            return null;
+        }
+
+        return ['objective' => $map[$raw][0], 'funnel' => $map[$raw][1]];
+    }
+
+    /** The platform's raw objective as the syncs store it in campaign_config. */
+    public static function rawPlatformObjective(?array $config): ?string
+    {
+        foreach (['facebook_objective', 'objective_type', 'tiktok_objective'] as $key) {
+            if (! empty($config[$key])) {
+                return (string) $config[$key];
+            }
+        }
+
+        return null;
+    }
+
     /** Sub-category options (display names) for an account category. */
     public static function subCategoriesFor(?string $category): array
     {

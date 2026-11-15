@@ -162,10 +162,12 @@ class AdCampaign extends Model
             // Funnel: Google uses channel-aware rules (brand Search = BOF); other platforms
             // use name keywords first, then the objective, then keep what is there.
             if (!in_array('funnel_stage', $locked, true)
-                && ($campaign->isDirty('objective') || $campaign->isDirty('name') || $campaign->isDirty('channel_type') || !$campaign->funnel_stage)) {
+                && ($campaign->isDirty('objective') || $campaign->isDirty('name') || $campaign->isDirty('channel_type') || $campaign->isDirty('campaign_config') || !$campaign->funnel_stage)) {
+                $platformObjective = $isGoogle ? null : CampaignClassifier::platformObjective($campaign->platformName(), CampaignClassifier::rawPlatformObjective((array) $campaign->campaign_config));
                 $campaign->funnel_stage = $isGoogle
                     ? (CampaignClassifier::googleFunnel(CampaignClassifier::googleChannel($campaign->channel_type, $campaign->name), (string) $campaign->name, $campaign->objective) ?? $campaign->funnel_stage)
-                    : (self::funnelStageFromName($campaign->name) ?? self::funnelStageForObjective($campaign->objective) ?? $campaign->funnel_stage);
+                    // The advertiser's own objective on the platform is the clearest signal; then the name, then our objective.
+                    : ($platformObjective['funnel'] ?? self::funnelStageFromName($campaign->name) ?? self::funnelStageForObjective($campaign->objective) ?? $campaign->funnel_stage);
             }
 
             // Sub-Category must be one of the account category's own sub-categories.

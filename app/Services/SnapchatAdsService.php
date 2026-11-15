@@ -936,22 +936,8 @@ class SnapchatAdsService
      */
     private function mapSnapchatObjective(string $snapchatObjective): string
     {
-        $objectiveMap = [
-            'AWARENESS' => 'awareness',
-            'VIDEO_VIEWS' => 'awareness',
-            'APP_INSTALLS' => 'leads',
-            'DRIVE_TRAFFIC' => 'leads',
-            'ENGAGEMENT' => 'awareness',
-            'LEAD_GENERATION' => 'leads',
-            'CATALOG_SALES' => 'sales',
-            'PIXEL_REACH' => 'awareness',
-            'PIXEL_PURCHASE' => 'sales',
-            'WEB_CONVERSIONS' => 'sales',
-            'APP_PROMOTION' => 'leads',
-            'STORY_OPENS' => 'awareness',
-        ];
-
-        return $objectiveMap[strtoupper($snapchatObjective)] ?? 'awareness';
+        // One shared mapping for every sync (current and legacy objective names).
+        return \App\Services\CampaignClassifier::platformObjective('snapchat', $snapchatObjective)['objective'] ?? 'awareness';
     }
 
     /**

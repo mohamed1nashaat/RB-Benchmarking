@@ -38,4 +38,15 @@ class CampaignClassifierTest extends TestCase
             $this->assertTrue($o === null || in_array($o, C::STORED_OBJECTIVES, true), "$code → $o");
         }
     }
+
+    public function test_meta_and_snapchat_objectives_map_to_the_right_funnel(): void
+    {
+        $this->assertSame(['objective' => 'leads', 'funnel' => 'BOF'], C::platformObjective('facebook', 'OUTCOME_LEADS'));
+        $this->assertSame(['objective' => 'sales', 'funnel' => 'BOF'], C::platformObjective('facebook', 'OUTCOME_SALES'));
+        $this->assertSame(['objective' => 'awareness', 'funnel' => 'MOF'], C::platformObjective('facebook', 'OUTCOME_TRAFFIC'));
+        $this->assertSame(['objective' => 'engagement', 'funnel' => 'TOF'], C::platformObjective('facebook', 'POST_ENGAGEMENT'));
+        $this->assertSame(['objective' => 'leads', 'funnel' => 'BOF'], C::platformObjective('snapchat', 'LEADS'));
+        $this->assertSame(['objective' => 'sales', 'funnel' => 'BOF'], C::platformObjective('snapchat', 'WEB_CONVERSION'));
+        $this->assertNull(C::platformObjective('facebook', 'SOMETHING_NEW'));
+    }
 }

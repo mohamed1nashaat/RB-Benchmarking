@@ -453,12 +453,8 @@ class TikTokAdsService
 
     private function mapTikTokObjective(string $objective): string
     {
-        return match (strtoupper($objective)) {
-            'TRAFFIC', 'REACH', 'VIDEO_VIEWS' => 'awareness',
-            'CONVERSIONS', 'APP_INSTALL' => 'leads',
-            'CATALOG_SALES' => 'sales',
-            default => 'awareness',
-        };
+        // One shared mapping for every sync (current and legacy objective names).
+        return \App\Services\CampaignClassifier::platformObjective('tiktok', $objective)['objective'] ?? 'awareness';
     }
 
     /**

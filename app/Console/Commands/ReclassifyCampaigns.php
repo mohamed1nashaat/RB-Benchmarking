@@ -18,7 +18,7 @@ class ReclassifyCampaigns extends Command
 {
     protected $signature = 'campaigns:reclassify {--apply : Write the changes (default is a dry run)} {--sample=15 : Example changes to print} {--platform= : Only this platform (e.g. google)}';
 
-    protected $description = 'Re-derive campaign Sub-Category and Google objective/funnel/journey/channel';
+    protected $description = 'Re-derive campaign Sub-Category, Google objective/funnel/journey/channel, and Meta/Snapchat/TikTok objective/funnel';
 
     public function handle(): int
     {
@@ -62,6 +62,19 @@ class ReclassifyCampaigns extends Command
                 }
                 if (! in_array('user_journey', $locked, true) && ! $c->user_journey) {
                     $new['user_journey'] = 'landing_page';
+                }
+            }
+
+            // Meta / Snapchat / TikTok: use the advertiser's own objective on the platform.
+            if (in_array($c->adAccount->integration?->platform, ['facebook', 'snapchat', 'tiktok'], true)) {
+                $po = CampaignClassifier::platformObjective($c->adAccount->integration->platform, CampaignClassifier::rawPlatformObjective((array) $c->campaign_config));
+                if ($po) {
+                    if (! in_array('objective', $locked, true) && $po['objective'] !== $c->objective) {
+                        $new['objective'] = $po['objective'];
+                    }
+                    if (! in_array('funnel_stage', $locked, true) && $po['funnel'] !== $c->funnel_stage) {
+                        $new['funnel_stage'] = $po['funnel'];
+                    }
                 }
             }
 
