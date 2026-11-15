@@ -285,10 +285,11 @@
                                 <div class="text-sm space-y-1">
                                     <p class="text-white">
                                         @php $unit = $bi['unit'] ?? 'accounts'; $unitWord = $unit === 'campaigns' ? (($bi['data_points'] ?? 0) === 1 ? 'campaign' : 'campaigns') : (($bi['data_points'] ?? 0) === 1 ? 'ad account' : 'ad accounts'); @endphp
-                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ $unitWord }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, last 12 months.
+                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ $unitWord }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, {{ $bi['window_label'] ?? 'last 12 months' }}.
                                         <span class="ms-1 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide {{ $conf === 'high' ? 'bg-green-500/15 text-green-400' : ($conf === 'medium' ? 'bg-amber-500/15 text-amber-400' : 'bg-red-500/15 text-red-400') }}">{{ ucfirst($conf) }} confidence</span>
                                     </p>
                                     <p class="text-gray-400">Each platform uses the spend-weighted median cost per result of its campaigns (best and worst cases: 25th and 75th percentiles).@if($conf === 'low') With this little data, treat the forecast as a rough guide.@endif</p>
+                                    @foreach($bi['notes'] ?? [] as $note)<p class="mt-1 text-amber-300/90">{{ $note }}</p>@endforeach
                                 </div>
                             </div>
                         @endif
@@ -899,10 +900,11 @@
                                 <div class="text-sm space-y-1">
                                     <p class="text-white">
                                         @php $unit = $bi['unit'] ?? 'accounts'; $unitWord = $unit === 'campaigns' ? (($bi['data_points'] ?? 0) === 1 ? 'campaign' : 'campaigns') : (($bi['data_points'] ?? 0) === 1 ? 'ad account' : 'ad accounts'); @endphp
-                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ $unitWord }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, last 12 months.
+                                        Based on <b>{{ $bi['data_points'] ?? 0 }} {{ $unitWord }}</b> from <b>{{ $bi['clients'] ?? '?' }} {{ ($bi['clients'] ?? 0) === 1 ? 'client' : 'clients' }}</b>@if($plats) ({{ $plats }})@endif, {{ $bi['window_label'] ?? 'last 12 months' }}.
                                         <span class="ms-1 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide {{ $conf === 'high' ? 'bg-green-500/15 text-green-400' : ($conf === 'medium' ? 'bg-amber-500/15 text-amber-400' : 'bg-red-500/15 text-red-400') }}">{{ ucfirst($conf) }} confidence</span>
                                     </p>
                                     <p class="text-gray-400">Each platform uses the spend-weighted median cost per result of its campaigns (best and worst cases: 25th and 75th percentiles).@if($conf === 'low') With this little data, treat the forecast as a rough guide.@endif</p>
+                                    @foreach($bi['notes'] ?? [] as $note)<p class="mt-1 text-amber-300/90">{{ $note }}</p>@endforeach
                                 </div>
                             </div>
                         @endif
@@ -926,7 +928,7 @@
                                 </button>
                                 <div x-show="open" x-transition class="border-t border-white/10 px-5 py-5 space-y-5">
                                     <ol class="list-decimal ps-5 space-y-1.5 text-sm text-gray-300 max-w-3xl">
-                                        <li>We look at every campaign your agency ran in this industry in the last 12 months (with the filters you picked), in SAR.</li>
+                                        <li>We look at every campaign your agency ran in this industry in the last 12 months (with the filters you picked), in SAR. If none of them fit, we look back 3 years and say so.</li>
                                         <li>A campaign counts when it ran for this objective and produced enough results (for leads: a lead campaign with 10+ leads). Awareness campaigns that picked up a few leads by chance, tiny tests and statistical outliers are left out.</li>
                                         <li>Each platform gets its own cost per result: the spend-weighted median of its campaigns (<b>Likely</b>), with the 25th and 75th percentiles as <b>Best</b> and <b>Worst case</b>.</li>
                                         <li>The total combines platforms in the proportions you have actually spent. Pick platforms in the filters to plan a different mix.</li>

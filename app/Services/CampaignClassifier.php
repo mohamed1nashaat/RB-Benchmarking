@@ -194,7 +194,8 @@ class CampaignClassifier
             // engagement / video → TOF
             'OUTCOME_ENGAGEMENT' => ['engagement', 'TOF'], 'POST_ENGAGEMENT' => ['engagement', 'TOF'], 'PAGE_LIKES' => ['engagement', 'TOF'],
             'EVENT_RESPONSES' => ['engagement', 'TOF'], 'VIDEO_VIEWS' => ['engagement', 'TOF'], 'ENGAGEMENT' => ['engagement', 'TOF'],
-            'AWARENESS_AND_ENGAGEMENT' => ['engagement', 'TOF'],
+            // Snapchat's "Awareness & Engagement" is bought for reach (R&F / CPM campaigns), not interactions.
+            'AWARENESS_AND_ENGAGEMENT' => ['awareness', 'TOF'],
             // traffic → stored as awareness (as the other syncs do), but middle of funnel
             'OUTCOME_TRAFFIC' => ['awareness', 'MOF'], 'LINK_CLICKS' => ['awareness', 'MOF'], 'TRAFFIC' => ['awareness', 'MOF'],
             'DRIVE_TRAFFIC' => ['awareness', 'MOF'], 'WEB_VIEW' => ['awareness', 'MOF'],

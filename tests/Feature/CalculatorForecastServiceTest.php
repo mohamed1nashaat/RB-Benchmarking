@@ -29,12 +29,12 @@ class CalculatorForecastServiceTest extends TestCase
     }
 
     /** One campaign: SAR `spend`, `leads` leads, 10% of clicks become leads, 1% CTR. */
-    private function campaign(string $platform, float $spend, int $leads, string $objective = 'leads'): void
+    private function campaign(string $platform, float $spend, int $leads, string $objective = 'leads', ?string $date = null): void
     {
         $acc = $this->account($platform);
         $c = AdCampaign::factory()->create(['ad_account_id' => $acc->id, 'tenant_id' => $acc->tenant_id, 'objective' => $objective, 'status' => 'active']);
         AdMetric::factory()->create([
-            'ad_account_id' => $acc->id, 'ad_campaign_id' => $c->id, 'date' => now()->subDays(10)->toDateString(), 'platform' => $platform,
+            'ad_account_id' => $acc->id, 'ad_campaign_id' => $c->id, 'date' => $date ?? now()->subDays(10)->toDateString(), 'platform' => $platform,
             'spend' => $spend, 'clicks' => $leads * 10, 'impressions' => $leads * 1000, 'leads' => $leads, 'conversions' => $leads,
             'blended_leads' => 0, 'instant_leads' => 0,
         ]);
@@ -85,9 +85,31 @@ class CalculatorForecastServiceTest extends TestCase
         app(CalculatorForecastService::class)->expectedResults(10000, 'real_estate', 'leads');
     }
 
-    public function test_unsupported_objectives_say_so(): void
+    public function test_video_views_explain_why_they_are_unavailable(): void
     {
-        $this->expectExceptionMessage('not available yet');
+        $this->expectExceptionMessage('each platform reports views differently');
         app(CalculatorForecastService::class)->expectedResults(10000, 'real_estate', 'video_views');
+    }
+
+    public function test_engagement_uses_clicks_of_engagement_campaigns(): void
+    {
+        $this->campaign('facebook', 1000, 50, 'engagement'); // 500 clicks → SAR 2 per engagement
+        $this->campaign('facebook', 1000, 50, 'awareness');  // not an engagement campaign
+
+        $r = app(CalculatorForecastService::class)->expectedResults(1000, 'real_estate', 'engagement');
+        $this->assertSame(500.0, $r['predictions']['average']['primary_result']['value']);
+        $this->assertSame('Engagements', $r['predictions']['average']['primary_result']['label']);
+        $this->assertSame(1, $r['benchmark_info']['data_points']);
+        $this->assertStringContainsString('not synced', implode(' ', $r['disclaimers']));
+    }
+
+    public function test_looks_back_three_years_when_the_last_year_has_nothing(): void
+    {
+        $this->campaign('facebook', 1000, 50, 'leads', now()->subMonths(20)->toDateString()); // CPL 20, 20 months ago
+
+        $r = app(CalculatorForecastService::class)->requiredBudget(100, 'real_estate', 'leads');
+        $this->assertEqualsWithDelta(2000, $r['budget']['average'], 0.01);
+        $this->assertSame('last 3 years', $r['benchmark_info']['window_label']);
+        $this->assertStringContainsString('looks back 3 years', implode(' ', $r['disclaimers']));
     }
 }

@@ -47,6 +47,7 @@ class CampaignClassifierTest extends TestCase
         $this->assertSame(['objective' => 'engagement', 'funnel' => 'TOF'], C::platformObjective('facebook', 'POST_ENGAGEMENT'));
         $this->assertSame(['objective' => 'leads', 'funnel' => 'BOF'], C::platformObjective('snapchat', 'LEADS'));
         $this->assertSame(['objective' => 'sales', 'funnel' => 'BOF'], C::platformObjective('snapchat', 'WEB_CONVERSION'));
+        $this->assertSame(['objective' => 'awareness', 'funnel' => 'TOF'], C::platformObjective('snapchat', 'AWARENESS_AND_ENGAGEMENT'));
         $this->assertNull(C::platformObjective('facebook', 'SOMETHING_NEW'));
     }
 }
