@@ -311,4 +311,33 @@ class AiPromptTrackingTest extends TestCase
         app(PromptTracker::class)->rescore($profile);
         $this->assertSame('langnese-honig.de', $run->fresh()->sources[0]['domain']);
     }
+
+    public function test_each_named_brand_gets_a_tone_and_rescore_keeps_or_fills_them(): void
+    {
+        config(['services.ai_tracking.sentiment' => 'ollama', 'services.ollama.host' => 'https://ollama.com']);
+        $ollama = $this->mock(\App\Services\OllamaService::class);
+        $ollama->shouldReceive('chat')->once()->andReturn("Al Shifa: positive\n**Langnese**: neutral");
+        $tracker = app(PromptTracker::class);
+        $brands = [['name' => 'Al Shifa', 'client' => true, 'rank' => 2, 'cited' => false], ['name' => 'Langnese', 'client' => false, 'rank' => 1, 'cited' => false], ['name' => 'Rashof', 'client' => false, 'rank' => null, 'cited' => false]];
+        $rated = $tracker->withSentiment('Langnese, then Al Shifa.', $brands);
+        $this->assertSame(['positive', 'neutral', false], [$rated[0]['sentiment'], $rated[1]['sentiment'], array_key_exists('sentiment', $rated[2])]);
+
+        // Re-score: the client's earlier tone is kept from the run; a newly counted competitor is rated only with --sentiment.
+        $t = Tenant::factory()->create(['name' => 'Al Shifa']);
+        $profile = AiTrackingProfile::create(['tenant_id' => $t->id, 'domain' => 'alshifahoney.com', 'engines' => ['chatgpt']]);
+        $p = AiTrackedPrompt::create(['tenant_id' => $t->id, 'prompt' => 'best honey', 'prompt_hash' => AiTrackedPrompt::hashOf('best honey'), 'country' => 'sa']);
+        $run = AiPromptRun::create(['tenant_id' => $t->id, 'ai_tracked_prompt_id' => $p->id, 'engine' => 'chatgpt', 'model' => 'x', 'run_on' => now()->toDateString(), 'status' => 'ok',
+            'answer' => 'Try Comvita, or Al Shifa.', 'sources' => [], 'brand_mentioned' => true, 'brand_rank' => 1, 'brand_cited' => false, 'brands' => [], 'sentiment' => 'positive']);
+        Competitor::create(['tenant_id' => $t->id, 'name' => 'Comvita', 'website' => 'https://www.comvita.com/']);
+
+        $tracker->rescore($profile);
+        $b = collect($run->fresh()->brands)->keyBy('name');
+        $this->assertSame('positive', $b['Al Shifa']['sentiment']);
+        $this->assertArrayNotHasKey('sentiment', $b['Comvita']);
+
+        $ollama->shouldReceive('chat')->once()->andReturn('Comvita: negative');
+        $tracker->rescore($profile, true);
+        $this->assertSame('negative', collect($run->fresh()->brands)->firstWhere('name', 'Comvita')['sentiment']);
+        $this->assertSame('positive', $run->fresh()->sentiment);
+    }
 }

@@ -9,7 +9,7 @@ use Illuminate\Console\Command;
 
 class TrackAiPrompts extends Command
 {
-    protected $signature = 'ai:track-prompts {--tenant=* : Only these client IDs} {--engine=* : chatgpt, gemini, perplexity, claude, google_ai_overview, google_ai_mode or ollama} {--limit= : Max prompts per client} {--force : Ask again even if already asked this week} {--seed : Copy Semrush prompts in first} {--rescore : Only re-score saved answers against the current competitor names; asks no AI}';
+    protected $signature = 'ai:track-prompts {--tenant=* : Only these client IDs} {--engine=* : chatgpt, gemini, perplexity, claude, google_ai_overview, google_ai_mode or ollama} {--limit= : Max prompts per client} {--force : Ask again even if already asked this week} {--seed : Copy Semrush prompts in first} {--rescore : Only re-score saved answers against the current competitor names; asks no AI} {--sentiment : With --rescore, also rate the tone of named brands that have none yet (Ollama)}';
 
     protected $description = 'Ask each client\'s tracked prompts to ChatGPT, Gemini and Perplexity and record mentions, rank and citations';
 
@@ -18,7 +18,7 @@ class TrackAiPrompts extends Command
         if ($this->option('rescore')) {
             $profiles = AiTrackingProfile::when($this->option('tenant'), fn ($q, $ids) => $q->whereIn('tenant_id', $ids))->get();
             foreach ($profiles as $profile) {
-                $s = $tracker->rescore($profile);
+                $s = $tracker->rescore($profile, (bool) $this->option('sentiment'));
                 $this->info("Client {$profile->tenant_id}: re-scored {$s['answers']} answers, {$s['changed']} changed.");
             }
 

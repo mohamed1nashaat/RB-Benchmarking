@@ -140,4 +140,31 @@ class AiVisibilityPartOneTest extends TestCase
         $empty = AiVisibilityPartOne::build($this->input(['semrush' => [], 'months' => [], 'tables' => []]));
         $this->assertStringContainsString('No Semrush capture covers', view('livewire.pages.client-dashboard.ai-report.av', ['av' => $empty])->render());
     }
+
+    public function test_competitor_sentiment_rates_each_named_brand(): void
+    {
+        $b = fn ($client, $rival, $cs = null, $rs = null) => array_values(array_filter([
+            ['name' => 'Al Shifa', 'client' => true, 'rank' => $client, 'cited' => false] + ($cs ? ['sentiment' => $cs] : []),
+            ['name' => 'Rival', 'client' => false, 'rank' => $rival, 'cited' => false] + ($rs ? ['sentiment' => $rs] : []),
+            ['name' => 'Quiet', 'client' => false, 'rank' => null, 'cited' => false],
+        ]));
+        $runs = [
+            // The client's tone may only be on the run (answers rated before brand tones existed).
+            ['prompt' => 'best honey shop', 'engine' => 'chatgpt', 'run_on' => '2026-10-06', 'mentioned' => true, 'cited' => false, 'sentiment' => 'positive', 'sources' => [], 'brands' => $b(1, 2, null, 'positive')],
+            ['prompt' => 'sidr honey', 'engine' => 'gemini', 'run_on' => '2026-10-06', 'mentioned' => true, 'cited' => false, 'sentiment' => 'neutral', 'sources' => [], 'brands' => $b(2, 1, 'neutral', 'negative')],
+            ['prompt' => 'raw honey', 'engine' => 'gemini', 'run_on' => '2026-10-07', 'mentioned' => false, 'cited' => false, 'sentiment' => null, 'sources' => [], 'brands' => $b(null, 1, null, 'positive')],
+            ['prompt' => 'old', 'engine' => 'gemini', 'run_on' => '2026-09-07', 'mentioned' => false, 'cited' => false, 'sentiment' => null, 'sources' => [], 'brands' => $b(null, 1, null, 'negative')],
+        ];
+        $av = AiVisibilityPartOne::build($this->input(['runs' => $runs]));
+
+        $this->assertSame([
+            ['key' => 'b0', 'name' => 'Brand', 'client' => true, 'pos' => 1, 'men' => 2, 's' => 0.5],
+            ['key' => 'b1', 'name' => 'Rival', 'client' => false, 'pos' => 2, 'men' => 3, 's' => 2 / 3],
+        ], $av['tracker']['brandSentiment']);
+
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
+        $this->assertStringContainsString('Rival · 2 of 3', $html);
+        $this->assertStringNotContainsString('No competitor sentiment', $html);
+        $this->assertStringContainsString('No competitor sentiment', view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input())])->render());
+    }
 }

@@ -81,17 +81,35 @@ class PromptTracker
      *
      * @return array{answers: int, changed: int}
      */
-    public function rescore(AiTrackingProfile $profile): array
+    public function rescore(AiTrackingProfile $profile, bool $rateMissing = false): array
     {
         $brands = $this->brandsFor($profile);
         $stats = ['answers' => 0, 'changed' => 0];
         AiPromptRun::where('tenant_id', $profile->tenant_id)->where('status', 'ok')->orderBy('id')
-            ->chunkById(200, function ($runs) use ($brands, &$stats) {
+            ->chunkById(200, function ($runs) use ($brands, $rateMissing, &$stats) {
                 foreach ($runs as $run) {
                     $sources = array_map([AiEngineClient::class, 'normaliseSource'], (array) $run->sources);
                     $a = $this->analyzer->analyze((string) $run->answer, $sources, $brands);
-                    $new = ['sources' => $sources, 'brand_mentioned' => $a['mentioned'], 'brand_rank' => $a['rank'], 'brand_cited' => $a['cited'], 'brands' => $a['brands'],
-                        'sentiment' => $a['mentioned'] ? $run->sentiment : null];
+                    // Keep tones already rated; the client's may only be on the run itself.
+                    $old = collect((array) $run->brands)->keyBy('name');
+                    $named = array_map(function ($b) use ($old, $run) {
+                        if (($b['rank'] ?? null) === null) {
+                            return $b;
+                        }
+                        if (array_key_exists('sentiment', $old[$b['name']] ?? [])) {
+                            return $b + ['sentiment' => $old[$b['name']]['sentiment']];
+                        }
+
+                        return $b['client'] && $run->sentiment ? $b + ['sentiment' => $run->sentiment] : $b;
+                    }, $a['brands']);
+                    if ($rateMissing && collect($named)->contains(fn ($b) => ($b['rank'] ?? null) !== null && ! array_key_exists('sentiment', $b))) {
+                        $missing = collect($named)->filter(fn ($b) => ($b['rank'] ?? null) !== null && ! array_key_exists('sentiment', $b))->pluck('name')->all();
+                        $tones = $this->brandSentiments((string) $run->answer, $missing);
+                        $named = array_map(fn ($b) => in_array($b['name'], $missing, true) && $tones ? $b + ['sentiment' => $tones[$b['name']] ?? null] : $b, $named);
+                    }
+                    $client = collect($named)->firstWhere('client', true);
+                    $new = ['sources' => $sources, 'brand_mentioned' => $a['mentioned'], 'brand_rank' => $a['rank'], 'brand_cited' => $a['cited'], 'brands' => $named,
+                        'sentiment' => $a['mentioned'] ? ($client['sentiment'] ?? $run->sentiment) : null];
                     $stats['answers']++;
                     // Loose comparison: MySQL JSON columns hand keys back in their own order.
                     if (array_map(fn ($k) => $run->{$k}, array_combine(array_keys($new), array_keys($new))) != $new) {
@@ -111,6 +129,7 @@ class PromptTracker
         try {
             $answer = $this->client->ask($engine, $prompt->prompt, $prompt->country);
             $a = $this->analyzer->analyze($answer['text'], $answer['sources'], $brands);
+            $a['brands'] = $this->withSentiment($answer['text'], $a['brands']);
             AiPromptRun::updateOrCreate($key, [
                 'tenant_id' => $prompt->tenant_id,
                 'model' => $answer['model'],
@@ -121,7 +140,7 @@ class PromptTracker
                 'brand_cited' => $a['cited'],
                 'brands' => $a['brands'],
                 'sources' => $answer['sources'],
-                'sentiment' => $a['mentioned'] ? $this->sentiment($answer['text'], $brands[0]['name']) : null,
+                'sentiment' => $a['mentioned'] ? (collect($a['brands'])->firstWhere('client', true)['sentiment'] ?? null) : null,
                 'error' => null,
             ]);
 
@@ -135,17 +154,41 @@ class PromptTracker
     }
 
     /** positive / neutral / negative for how the answer describes the brand; null when unavailable. */
-    private function sentiment(string $text, string $brand): ?string
+    /**
+     * Adds each named brand's tone ('positive', 'neutral', 'negative', or null when the
+     * rating failed) with one Ollama call per answer. Brands that are not named get none.
+     */
+    public function withSentiment(string $text, array $brands): array
     {
-        if (config('services.ai_tracking.sentiment') !== 'ollama' || ! filled(config('services.ollama.host'))) {
-            return null;
+        $names = collect($brands)->filter(fn ($b) => ($b['rank'] ?? null) !== null)->pluck('name')->all();
+        $tones = $this->brandSentiments($text, $names);
+        if (! $tones) {
+            return $brands;
+        }
+
+        return array_map(fn ($b) => ($b['rank'] ?? null) !== null ? $b + ['sentiment' => $tones[$b['name']] ?? null] : $b, $brands);
+    }
+
+    /** @return array<string, ?string> tone per brand name; empty when sentiment is off */
+    public function brandSentiments(string $text, array $names): array
+    {
+        if (! $names || config('services.ai_tracking.sentiment') !== 'ollama' || ! filled(config('services.ollama.host'))) {
+            return [];
         }
         $reply = app(OllamaService::class)->chat(
-            'You rate how an AI answer describes one brand. Reply with exactly one word: positive, neutral or negative.',
-            [['role' => 'user', 'content' => "Brand: {$brand}\n\nAnswer:\n".mb_substr($text, 0, 6000)]]
+            'You rate how an AI answer describes each listed brand. Reply with one line per brand, exactly "Brand: positive", "Brand: neutral" or "Brand: negative", using the brand names as given. '
+            .'Use neutral when a brand is only listed, with no praise or criticism.',
+            [['role' => 'user', 'content' => "Brands:\n- ".implode("\n- ", $names)."\n\nAnswer:\n".mb_substr($text, 0, 6000)]]
         );
+        $out = [];
+        foreach ($names as $n) {
+            $out[$n] = preg_match('/'.preg_quote($n, '/').'\W{0,4}[:\-–]\s*\**\s*(positive|neutral|negative)/iu', $reply, $m) ? strtolower($m[1]) : null;
+        }
+        if (count($names) === 1 && $out[$names[0]] === null && preg_match('/\b(positive|neutral|negative)\b/i', $reply, $m)) {
+            $out[$names[0]] = strtolower($m[1]);
+        }
 
-        return preg_match('/\b(positive|neutral|negative)\b/i', $reply, $m) ? strtolower($m[1]) : null;
+        return $out;
     }
 
     /**
