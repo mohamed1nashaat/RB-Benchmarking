@@ -364,7 +364,18 @@ class AiEngineClient
 
     private static function source(string $url, ?string $title, ?string $domain = null): array
     {
-        return ['url' => $url, 'domain' => $domain ?? self::domainOf($url), 'title' => $title];
+        return self::normaliseSource(['url' => $url, 'domain' => $domain ?? self::domainOf($url), 'title' => $title]);
+    }
+
+    /** Gemini's links go through a Google redirect whose title is the real site; count that site. */
+    public static function normaliseSource(array $s): array
+    {
+        $title = trim((string) ($s['title'] ?? ''));
+        if (self::domainOf((string) ($s['url'] ?? '')) === 'vertexaisearch.cloud.google.com' && preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', $title)) {
+            $s['domain'] = self::domainOf($title);
+        }
+
+        return $s;
     }
 
     private static function unique(array $sources): array

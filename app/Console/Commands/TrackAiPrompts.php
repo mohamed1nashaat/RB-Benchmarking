@@ -9,12 +9,22 @@ use Illuminate\Console\Command;
 
 class TrackAiPrompts extends Command
 {
-    protected $signature = 'ai:track-prompts {--tenant=* : Only these client IDs} {--engine=* : chatgpt, gemini, perplexity, claude, google_ai_overview, google_ai_mode or ollama} {--limit= : Max prompts per client} {--force : Ask again even if already asked this week} {--seed : Copy Semrush prompts in first}';
+    protected $signature = 'ai:track-prompts {--tenant=* : Only these client IDs} {--engine=* : chatgpt, gemini, perplexity, claude, google_ai_overview, google_ai_mode or ollama} {--limit= : Max prompts per client} {--force : Ask again even if already asked this week} {--seed : Copy Semrush prompts in first} {--rescore : Only re-score saved answers against the current competitor names; asks no AI}';
 
     protected $description = 'Ask each client\'s tracked prompts to ChatGPT, Gemini and Perplexity and record mentions, rank and citations';
 
     public function handle(PromptTracker $tracker): int
     {
+        if ($this->option('rescore')) {
+            $profiles = AiTrackingProfile::when($this->option('tenant'), fn ($q, $ids) => $q->whereIn('tenant_id', $ids))->get();
+            foreach ($profiles as $profile) {
+                $s = $tracker->rescore($profile);
+                $this->info("Client {$profile->tenant_id}: re-scored {$s['answers']} answers, {$s['changed']} changed.");
+            }
+
+            return self::SUCCESS;
+        }
+
         $available = AiEngineClient::available();
         if (! $available) {
             $this->warn('No AI engine has an API key. Set OPENAI_API_KEY, GEMINI_API_KEY, PERPLEXITY_API_KEY or DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.');
