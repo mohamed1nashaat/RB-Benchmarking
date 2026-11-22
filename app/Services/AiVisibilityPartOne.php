@@ -53,9 +53,9 @@ class AiVisibilityPartOne
         $months = AiVisibilityMonth::where('tenant_id', $tenantId)->orderBy('month')->get()->keyBy('month')->map(fn ($m) => $m->toArray())->all();
         $runs = AiPromptRun::where('ai_prompt_runs.tenant_id', $tenantId)->where('status', 'ok')
             ->join('ai_tracked_prompts', 'ai_tracked_prompts.id', '=', 'ai_prompt_runs.ai_tracked_prompt_id')
-            ->get(['ai_tracked_prompts.prompt', 'ai_prompt_runs.engine', 'ai_prompt_runs.run_on', 'ai_prompt_runs.brand_mentioned', 'ai_prompt_runs.brand_cited', 'ai_prompt_runs.sentiment', 'ai_prompt_runs.sources'])
+            ->get(['ai_tracked_prompts.prompt', 'ai_prompt_runs.engine', 'ai_prompt_runs.run_on', 'ai_prompt_runs.brand_mentioned', 'ai_prompt_runs.brand_cited', 'ai_prompt_runs.sentiment', 'ai_prompt_runs.sources', 'ai_prompt_runs.brands'])
             ->map(fn ($r) => ['prompt' => $r->prompt, 'engine' => $r->engine, 'run_on' => substr((string) $r->run_on, 0, 10), 'mentioned' => (bool) $r->brand_mentioned,
-                'cited' => (bool) $r->brand_cited, 'sentiment' => $r->sentiment, 'sources' => $r->sources ?? []])->all();
+                'cited' => (bool) $r->brand_cited, 'sentiment' => $r->sentiment, 'sources' => $r->sources ?? [], 'brands' => $r->brands ?? []])->all();
         $tables = $snapshot?->report_tables ?? [];
         $siteHost = collect($snapshot?->top_ai_pages ?? [])->pluck('url')->map(fn ($u) => parse_url((string) $u, PHP_URL_HOST))->filter()->first();
 
@@ -258,8 +258,30 @@ class AiVisibilityPartOne
             ->countBy()->sortDesc();
         $dTotal = max(1, $domains->sum());
 
+        // Tone per brand: every rated mention of the client or a competitor this month.
+        $tones = [];
+        foreach ($runs as $r) {
+            foreach ((array) ($r['brands'] ?? []) as $b) {
+                if (($b['rank'] ?? null) === null) {
+                    continue;
+                }
+                $tone = $b['sentiment'] ?? (! empty($b['client']) ? $r['sentiment'] : null);
+                if ($tone) {
+                    $k = ! empty($b['client']) ? '__client' : $b['name'];
+                    $tones[$k]['men'] = ($tones[$k]['men'] ?? 0) + 1;
+                    $tones[$k]['pos'] = ($tones[$k]['pos'] ?? 0) + ($tone === 'positive' ? 1 : 0);
+                }
+            }
+        }
+        $brandTone = collect($brands)->map(function ($b) use ($tones) {
+            $t = $tones[$b['client'] ? '__client' : $b['name']] ?? null;
+
+            return $t ? ['key' => $b['key'], 'name' => $b['name'], 'client' => $b['client'], 'pos' => $t['pos'], 'men' => $t['men'], 's' => $t['pos'] / $t['men']] : null;
+        })->filter()->sortBy([fn ($a, $b) => $b['client'] <=> $a['client'], fn ($a, $b) => $b['men'] <=> $a['men']])->values()->all();
+
         return [
             'answers' => $runs->count(),
+            'brandSentiment' => $brandTone,
             'sentiment' => $named->isNotEmpty() ? ['pos' => $named->where('sentiment', 'positive')->count(), 'men' => $named->count(), 's' => $named->where('sentiment', 'positive')->count() / $named->count()] : null,
             'domains' => $domains->take(10)->map(fn ($n, $d) => [$d, $n / $dTotal])->values()->all(),
         ];

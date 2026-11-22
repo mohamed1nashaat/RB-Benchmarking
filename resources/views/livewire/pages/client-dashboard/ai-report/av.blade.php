@@ -344,7 +344,13 @@ html[data-theme="light"] .av {
     <h2 class="av-sh">Competitors</h2>
     <div class="av-mod">
       <div><p class="av-mt">Competitor sentiment</p><p class="av-ms">Share of each brand's mentions that are positive. Grey = neutral or negative</p></div>
-      <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }} yet. It needs the full answer text, which comes from the weekly prompt tracker; Semrush exports only carry a short excerpt and no sentiment.</p>
+      @php $cs = $TR['brandSentiment'] ?? []; @endphp
+      @if(collect($cs)->where('client', false)->isNotEmpty())
+        <div class="av-bars">{!! $bars(array_map(fn ($b) => [$b['name'].' · '.$int($b['pos']).' of '.$int($b['men']), $b['s']], $cs), fn ($v) => $pct($v, 0), ['abs' => true, 'fill' => 'ok', 'cls' => 'sent', 'me' => fn ($r) => str_starts_with($r[0], $client.' · ')]) !!}</div>
+        <p class="av-note">Positive mentions out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
+      @else
+        <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }} yet. It needs the full answer text, which comes from the weekly prompt tracker; Semrush exports only carry a short excerpt and no sentiment.</p>
+      @endif
     </div>
     <div class="av-mod">
       <div><p class="av-mt">Share of voice by LLM</p><p class="av-ms">Each brand's share of voice inside each model</p></div>
