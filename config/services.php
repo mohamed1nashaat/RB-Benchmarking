@@ -91,6 +91,12 @@ return [
         'perplexity' => ['key' => env('PERPLEXITY_API_KEY'), 'model' => env('AI_TRACKING_PERPLEXITY_MODEL', 'sonar')],
         // Simulated: an open model on Ollama Cloud, reported apart from the real assistants.
         'ollama' => ['key' => env('AI_TRACKING_OLLAMA_KEY', env('OLLAMA_API_KEY')), 'host' => env('AI_TRACKING_OLLAMA_HOST', 'https://ollama.com'), 'model' => env('AI_TRACKING_OLLAMA_MODEL', 'gpt-oss:120b')],
+        // Reached only through DataForSEO.
+        'claude' => ['model' => env('AI_TRACKING_CLAUDE_MODEL', 'claude-haiku-4-5')],
+        // DataForSEO: Google AI Overviews and AI Mode, plus any assistant with no key of its own,
+        // or listed in 'via' ("gemini,perplexity", or "dataforseo" for all). Paid from DataForSEO credit.
+        'via' => env('AI_TRACKING_VIA', 'direct'),
+        'dataforseo' => ['login' => env('DATAFORSEO_LOGIN'), 'password' => env('DATAFORSEO_PASSWORD')],
     ],
 
 ];

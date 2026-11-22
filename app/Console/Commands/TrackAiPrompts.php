@@ -9,7 +9,7 @@ use Illuminate\Console\Command;
 
 class TrackAiPrompts extends Command
 {
-    protected $signature = 'ai:track-prompts {--tenant=* : Only these client IDs} {--engine=* : chatgpt, gemini or perplexity} {--limit= : Max prompts per client} {--force : Ask again even if already asked this week} {--seed : Copy Semrush prompts in first}';
+    protected $signature = 'ai:track-prompts {--tenant=* : Only these client IDs} {--engine=* : chatgpt, gemini, perplexity, claude, google_ai_overview, google_ai_mode or ollama} {--limit= : Max prompts per client} {--force : Ask again even if already asked this week} {--seed : Copy Semrush prompts in first}';
 
     protected $description = 'Ask each client\'s tracked prompts to ChatGPT, Gemini and Perplexity and record mentions, rank and citations';
 
@@ -17,7 +17,7 @@ class TrackAiPrompts extends Command
     {
         $available = AiEngineClient::available();
         if (! $available) {
-            $this->warn('No AI engine has an API key. Set OPENAI_API_KEY, GEMINI_API_KEY or PERPLEXITY_API_KEY in .env.');
+            $this->warn('No AI engine has an API key. Set OPENAI_API_KEY, GEMINI_API_KEY, PERPLEXITY_API_KEY or DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.');
         }
 
         if ($this->option('seed')) {
