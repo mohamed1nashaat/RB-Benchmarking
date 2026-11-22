@@ -289,4 +289,26 @@ class AiPromptTrackingTest extends TestCase
         $this->assertTrue(AiEngineClient::viaDataForSeo('gemini'));
         $this->assertFalse(AiEngineClient::viaDataForSeo('chatgpt'));
     }
+
+    public function test_rescore_counts_a_new_competitor_in_saved_answers(): void
+    {
+        $t = Tenant::factory()->create(['name' => 'Al Shifa']);
+        $profile = AiTrackingProfile::create(['tenant_id' => $t->id, 'domain' => 'alshifahoney.com', 'engines' => ['chatgpt']]);
+        $p = AiTrackedPrompt::create(['tenant_id' => $t->id, 'prompt' => 'best honey', 'prompt_hash' => AiTrackedPrompt::hashOf('best honey'), 'country' => 'sa']);
+        $run = AiPromptRun::create(['tenant_id' => $t->id, 'ai_tracked_prompt_id' => $p->id, 'engine' => 'chatgpt', 'model' => 'x', 'run_on' => now()->toDateString(), 'status' => 'ok',
+            'answer' => 'Try Langnese, or Al Shifa.', 'sources' => [['url' => 'https://langnese-honig.de/x', 'domain' => 'langnese-honig.de', 'title' => null]],
+            'brand_mentioned' => true, 'brand_rank' => 1, 'brand_cited' => false, 'brands' => [], 'sentiment' => 'positive']);
+
+        Competitor::create(['tenant_id' => $t->id, 'name' => 'Langnese', 'website' => 'https://www.langnese-honig.de/']);
+        $this->artisan('ai:track-prompts', ['--rescore' => true, '--tenant' => [$t->id]])->assertSuccessful();
+
+        $run->refresh();
+        $this->assertSame([true, 2, 'positive'], [$run->brand_mentioned, $run->brand_rank, $run->sentiment]);
+        $this->assertSame(['rank' => 1, 'cited' => true], collect($run->brands)->firstWhere('name', 'Langnese') ? array_intersect_key(collect($run->brands)->firstWhere('name', 'Langnese'), ['rank' => 0, 'cited' => 0]) : null);
+        $this->assertSame(['answers' => 1, 'changed' => 0], app(PromptTracker::class)->rescore($profile));
+
+        $run->update(['sources' => [['url' => 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc', 'domain' => 'vertexaisearch.cloud.google.com', 'title' => 'langnese-honig.de']]]);
+        app(PromptTracker::class)->rescore($profile);
+        $this->assertSame('langnese-honig.de', $run->fresh()->sources[0]['domain']);
+    }
 }

@@ -74,6 +74,36 @@ class PromptTracker
         return $stats;
     }
 
+    /**
+     * Scores the answers already saved against the current client and competitor names,
+     * so a new competitor or alias counts in past answers without asking the AIs again.
+     * A brand that is no longer named loses its sentiment; a newly named one gets none.
+     *
+     * @return array{answers: int, changed: int}
+     */
+    public function rescore(AiTrackingProfile $profile): array
+    {
+        $brands = $this->brandsFor($profile);
+        $stats = ['answers' => 0, 'changed' => 0];
+        AiPromptRun::where('tenant_id', $profile->tenant_id)->where('status', 'ok')->orderBy('id')
+            ->chunkById(200, function ($runs) use ($brands, &$stats) {
+                foreach ($runs as $run) {
+                    $sources = array_map([AiEngineClient::class, 'normaliseSource'], (array) $run->sources);
+                    $a = $this->analyzer->analyze((string) $run->answer, $sources, $brands);
+                    $new = ['sources' => $sources, 'brand_mentioned' => $a['mentioned'], 'brand_rank' => $a['rank'], 'brand_cited' => $a['cited'], 'brands' => $a['brands'],
+                        'sentiment' => $a['mentioned'] ? $run->sentiment : null];
+                    $stats['answers']++;
+                    // Loose comparison: MySQL JSON columns hand keys back in their own order.
+                    if (array_map(fn ($k) => $run->{$k}, array_combine(array_keys($new), array_keys($new))) != $new) {
+                        $run->fill($new)->save();
+                        $stats['changed']++;
+                    }
+                }
+            });
+
+        return $stats;
+    }
+
     public function runOne(AiTrackedPrompt $prompt, string $engine, array $brands, ?Carbon $on = null): bool
     {
         $on ??= Carbon::today();
