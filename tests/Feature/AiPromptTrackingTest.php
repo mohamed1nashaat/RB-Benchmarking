@@ -268,6 +268,12 @@ class AiPromptTrackingTest extends TestCase
         Http::fake(['api.dataforseo.com/v3/ai_optimization/gemini/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [['items' => []]]]]])]);
         $client->ask('gemini', 'best honey', 'sa');
         Http::assertSent(fn ($r) => str_contains($r->url(), 'gemini') && ! isset($r[0]['web_search_country_iso_code']));
+
+        Http::fake(['api.dataforseo.com/v3/ai_optimization/perplexity/*' => Http::sequence()
+            ->push(['status_code' => 20000, 'tasks' => [['status_code' => 40501, 'status_message' => "Invalid Field: 'web_search_country_iso_code'."]]])
+            ->push(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [['items' => [['type' => 'message', 'sections' => [['type' => 'text', 'text' => 'Try Acme.']]]]]]]]])]);
+        config(['services.ai_tracking.perplexity.key' => null]);
+        $this->assertSame('Try Acme.', $client->ask('perplexity', 'best honey', 'il')['text']);
     }
 
     public function test_dataforseo_engines_need_both_login_and_password(): void

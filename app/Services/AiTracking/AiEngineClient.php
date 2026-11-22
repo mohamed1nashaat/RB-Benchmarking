@@ -287,7 +287,17 @@ class AiEngineClient
         if ($country && strlen($country) === 2 && (self::ENGINES[$engine]['dataforseo_country'] ?? true)) {
             $task['web_search_country_iso_code'] = strtoupper($country);
         }
-        $res = $this->dataForSeo('ai_optimization/'.self::ENGINES[$engine]['dataforseo'].'/llm_responses/live', $task);
+        $path = 'ai_optimization/'.self::ENGINES[$engine]['dataforseo'].'/llm_responses/live';
+        try {
+            $res = $this->dataForSeo($path, $task);
+        } catch (\RuntimeException $e) {
+            // Some assistants accept only some search countries; then ask without one.
+            if (! isset($task['web_search_country_iso_code']) || ! str_contains($e->getMessage(), 'web_search_country_iso_code')) {
+                throw $e;
+            }
+            unset($task['web_search_country_iso_code']);
+            $res = $this->dataForSeo($path, $task);
+        }
 
         $text = '';
         $sources = [];
