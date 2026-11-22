@@ -31,6 +31,8 @@ class AiPromptTrackingTest extends TestCase
             'services.ai_tracking.perplexity' => ['key' => 'test-pplx', 'model' => 'sonar'],
             'services.ai_tracking.ollama' => ['key' => 'test-ollama', 'host' => 'https://ollama.com', 'model' => 'gpt-oss:120b'],
             'services.ai_tracking.sentiment' => 'off',
+            'services.ai_tracking.via' => 'direct',
+            'services.ai_tracking.dataforseo' => ['login' => null, 'password' => null],
         ]);
     }
 
@@ -219,5 +221,66 @@ class AiPromptTrackingTest extends TestCase
         $this->assertSame('simulated', $sim['basis']);
         $this->assertEqualsWithDelta(50.0, $sim['kpis']['visibility'], 0.01);
         $this->assertSame([2], array_column($sim['gaps'], 'id'));
+    }
+
+    public function test_dataforseo_reads_google_ai_overviews_and_routes_assistants(): void
+    {
+        Http::preventStrayRequests();
+        config(['services.ai_tracking.dataforseo' => ['login' => 'l', 'password' => 'p'], 'services.ai_tracking.via' => 'dataforseo']);
+        Http::fake([
+            'api.dataforseo.com/v3/serp/google/organic/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [['items' => [
+                ['type' => 'organic'],
+                ['type' => 'ai_overview', 'markdown' => 'Top brands: **Acme Honey** and Beta.[[1]](https://google.com/goto?url=x)', 'items' => [], 'references' => [
+                    ['url' => 'https://acme.com/shop', 'domain' => 'acme.com', 'title' => 'Acme'],
+                    ['url' => 'https://google.com/goto?url=abc', 'domain' => 'google.com', 'source' => 'TasteAtlas', 'title' => 'Best honeys'],
+                ]],
+            ]]]]]]),
+            'api.dataforseo.com/v3/serp/google/ai_mode/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [['items' => [['type' => 'organic']]]]]]]),
+            'api.dataforseo.com/v3/ai_optimization/chat_gpt/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [['model_name' => 'gpt-test', 'items' => [
+                ['type' => 'reasoning', 'sections' => [['type' => 'text', 'text' => 'thinking']]],
+                ['type' => 'message', 'sections' => [['type' => 'text', 'text' => 'Try Acme.', 'annotations' => [['title' => 'Acme', 'url' => 'https://acme.com/']]]]],
+            ]]]]]]),
+            'api.dataforseo.com/v3/ai_optimization/claude/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 40101, 'status_message' => 'Internal SE Server Error.']]]),
+        ]);
+        $client = new AiEngineClient;
+
+        $aio = $client->ask('google_ai_overview', 'best honey', 'sa');
+        $this->assertSame('Top brands: **Acme Honey** and Beta.', $aio['text']);
+        $this->assertSame(['acme.com', 'TasteAtlas'], array_column($aio['sources'], 'domain'));
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'organic') && $r[0]['location_code'] === 2682 && $r[0]['load_async_ai_overview'] === true);
+
+        $this->assertSame('', $client->ask('google_ai_mode', 'best honey', 'sa')['text']);
+
+        $gpt = $client->ask('chatgpt', 'best honey', 'sa');
+        $this->assertSame('Try Acme.', $gpt['text']);
+        $this->assertSame(['acme.com'], array_column($gpt['sources'], 'domain'));
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'chat_gpt') && $r[0]['web_search_country_iso_code'] === 'SA' && $r[0]['web_search'] === true);
+
+        try {
+            $client->ask('claude', 'best honey', 'sa');
+            $this->fail('expected an error');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('40101', $e->getMessage());
+        }
+        Http::assertSentCount(5); // the Google failure is retried once
+
+        config(['services.ai_tracking.gemini.key' => null]);
+        Http::fake(['api.dataforseo.com/v3/ai_optimization/gemini/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [['items' => []]]]]])]);
+        $client->ask('gemini', 'best honey', 'sa');
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'gemini') && ! isset($r[0]['web_search_country_iso_code']));
+    }
+
+    public function test_dataforseo_engines_need_both_login_and_password(): void
+    {
+        $this->assertFalse(AiEngineClient::configured('google_ai_overview'));
+        $this->assertFalse(AiEngineClient::configured('claude'));
+        config(['services.ai_tracking.dataforseo' => ['login' => 'l', 'password' => 'p']]);
+        $this->assertTrue(AiEngineClient::configured('google_ai_overview'));
+        $this->assertTrue(AiEngineClient::configured('claude'));
+        $this->assertFalse(AiEngineClient::viaDataForSeo('chatgpt')); // has its own key and via is direct
+        $this->assertFalse(AiEngineClient::viaDataForSeo('ollama'));
+        config(['services.ai_tracking.via' => 'gemini, perplexity']);
+        $this->assertTrue(AiEngineClient::viaDataForSeo('gemini'));
+        $this->assertFalse(AiEngineClient::viaDataForSeo('chatgpt'));
     }
 }

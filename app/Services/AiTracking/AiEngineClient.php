@@ -11,10 +11,15 @@ use Illuminate\Support\Facades\Http;
  */
 class AiEngineClient
 {
+    // 'dataforseo': the assistant's name in DataForSEO's LLM Responses API, used when
+    // tracking goes through DataForSEO. 'serp': a Google AI answer read from DataForSEO's SERP API.
     public const ENGINES = [
-        'chatgpt' => ['label' => 'ChatGPT', 'config' => 'openai'],
-        'gemini' => ['label' => 'Gemini', 'config' => 'gemini'],
-        'perplexity' => ['label' => 'Perplexity', 'config' => 'perplexity'],
+        'chatgpt' => ['label' => 'ChatGPT', 'config' => 'openai', 'dataforseo' => 'chat_gpt'],
+        'gemini' => ['label' => 'Gemini', 'config' => 'gemini', 'dataforseo' => 'gemini', 'dataforseo_country' => false],
+        'perplexity' => ['label' => 'Perplexity', 'config' => 'perplexity', 'dataforseo' => 'perplexity'],
+        'claude' => ['label' => 'Claude', 'config' => 'claude', 'dataforseo' => 'claude'],
+        'google_ai_overview' => ['label' => 'Google AI Overviews', 'config' => 'dataforseo', 'serp' => 'organic'],
+        'google_ai_mode' => ['label' => 'Google AI Mode', 'config' => 'dataforseo', 'serp' => 'ai_mode'],
         // Not a consumer assistant: an open model on Ollama answering from Ollama web search.
         'ollama' => ['label' => 'Open model (Ollama)', 'config' => 'ollama', 'simulated' => true],
     ];
@@ -32,7 +37,32 @@ class AiEngineClient
 
     public static function configured(string $engine): bool
     {
-        return isset(self::ENGINES[$engine]) && filled(config('services.ai_tracking.'.self::ENGINES[$engine]['config'].'.key'));
+        if (! isset(self::ENGINES[$engine])) {
+            return false;
+        }
+
+        return self::viaDataForSeo($engine) || filled(config('services.ai_tracking.'.self::ENGINES[$engine]['config'].'.key'));
+    }
+
+    public static function dataForSeoReady(): bool
+    {
+        return filled(config('services.ai_tracking.dataforseo.login')) && filled(config('services.ai_tracking.dataforseo.password'));
+    }
+
+    /**
+     * Google AI answers always come from DataForSEO. An assistant does when it has no key of
+     * its own, or when 'via' is "dataforseo" (all of them) or lists it, e.g. "gemini,perplexity".
+     */
+    public static function viaDataForSeo(string $engine): bool
+    {
+        $e = self::ENGINES[$engine] ?? [];
+        if (! self::dataForSeoReady() || (! isset($e['serp']) && ! isset($e['dataforseo']))) {
+            return false;
+        }
+        $via = array_map('trim', explode(',', strtolower((string) config('services.ai_tracking.via'))));
+
+        return isset($e['serp']) || in_array('dataforseo', $via, true) || in_array($engine, $via, true)
+            || blank(config('services.ai_tracking.'.$e['config'].'.key'));
     }
 
     /** @return string[] engines that have an API key */
@@ -43,6 +73,10 @@ class AiEngineClient
 
     public static function model(string $engine): string
     {
+        if (isset(self::ENGINES[$engine]['serp'])) {
+            return str_replace('_', '-', $engine);
+        }
+
         return (string) config('services.ai_tracking.'.self::ENGINES[$engine]['config'].'.model');
     }
 
@@ -51,6 +85,12 @@ class AiEngineClient
     {
         if (! self::configured($engine)) {
             throw new \RuntimeException(self::label($engine).' has no API key.');
+        }
+
+        if (self::viaDataForSeo($engine)) {
+            return isset(self::ENGINES[$engine]['serp'])
+                ? $this->googleAiAnswer($engine, $prompt, $country)
+                : $this->dataForSeoLlm($engine, $prompt, $country);
         }
 
         return match ($engine) {
@@ -190,6 +230,119 @@ class AiEngineClient
         }
 
         return ['text' => $text, 'sources' => self::unique($sources), 'model' => $r['model'] ?? $model];
+    }
+
+    /**
+     * Google's AI Overview (from a normal results page) or AI Mode answer, as DataForSEO
+     * sees it from the prompt's country. When Google shows no AI answer the text is empty,
+     * which counts as the brand not being mentioned.
+     */
+    private function googleAiAnswer(string $engine, string $prompt, ?string $country): array
+    {
+        $type = self::ENGINES[$engine]['serp'];
+        $task = ['keyword' => mb_substr($prompt, 0, 700), 'language_code' => preg_match('/\p{Arabic}/u', $prompt) ? 'ar' : 'en', 'device' => 'desktop']
+            + self::location($country);
+        if ($type === 'organic') {
+            $task += ['load_async_ai_overview' => true, 'depth' => 10];
+        }
+        $res = $this->dataForSeo("serp/google/{$type}/live/advanced", $task);
+        $ai = collect($res['items'] ?? [])->firstWhere('type', 'ai_overview');
+        if (! $ai) {
+            return ['text' => '', 'sources' => [], 'model' => self::model($engine)];
+        }
+
+        $text = (string) ($ai['markdown'] ?? '');
+        if ($text === '') {
+            $text = collect($ai['items'] ?? [])->map(fn ($e) => trim(($e['title'] ?? '')."\n".($e['text'] ?? '')))->filter()->implode("\n\n");
+        }
+        // Drop the inline [[1]](link) markers; the links are kept as sources.
+        $text = trim(preg_replace('/\[\[\d+\]\]\([^)]*\)/', '', $text));
+
+        $refs = $ai['references'] ?? [];
+        foreach ($ai['items'] ?? [] as $el) {
+            $refs = array_merge($refs, $el['references'] ?? []);
+        }
+        $sources = [];
+        foreach ($refs as $ref) {
+            if (empty($ref['url'])) {
+                continue;
+            }
+            // Some links go through a Google redirect; then only the site's name is known.
+            $domain = filled($ref['domain'] ?? null) ? self::domainOf($ref['domain']) : null;
+            if ((! $domain || $domain === 'google.com') && ! empty($ref['source'])) {
+                $domain = preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', $ref['source']) ? self::domainOf($ref['source']) : $ref['source'];
+            }
+            $sources[] = self::source($ref['url'], $ref['title'] ?? $ref['source'] ?? null, $domain);
+        }
+
+        return ['text' => $text, 'sources' => self::unique($sources), 'model' => self::model($engine)];
+    }
+
+    /** An assistant's answer with web search on, through DataForSEO's LLM Responses API. */
+    private function dataForSeoLlm(string $engine, string $prompt, ?string $country): array
+    {
+        $model = self::model($engine);
+        $task = ['user_prompt' => mb_substr($prompt, 0, 500), 'model_name' => $model, 'web_search' => true];
+        // DataForSEO's Gemini takes no search country.
+        if ($country && strlen($country) === 2 && (self::ENGINES[$engine]['dataforseo_country'] ?? true)) {
+            $task['web_search_country_iso_code'] = strtoupper($country);
+        }
+        $res = $this->dataForSeo('ai_optimization/'.self::ENGINES[$engine]['dataforseo'].'/llm_responses/live', $task);
+
+        $text = '';
+        $sources = [];
+        foreach ($res['items'] ?? [] as $item) {
+            if (($item['type'] ?? null) !== 'message') {
+                continue;
+            }
+            foreach ($item['sections'] ?? [] as $sec) {
+                if (filled($sec['text'] ?? null)) {
+                    $text .= ($text === '' ? '' : "\n").$sec['text'];
+                }
+                foreach ($sec['annotations'] ?? [] as $a) {
+                    if (! empty($a['url'])) {
+                        $sources[] = self::source($a['url'], $a['title'] ?? null);
+                    }
+                }
+            }
+        }
+
+        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $res['model_name'] ?? $model];
+    }
+
+    /** One DataForSEO live task; retried once when Google itself fails, which DataForSEO does not charge for. */
+    private function dataForSeo(string $path, array $task): array
+    {
+        $error = 'DataForSEO returned no result';
+        for ($try = 0; $try < 2; $try++) {
+            $r = $this->http()->withBasicAuth(config('services.ai_tracking.dataforseo.login'), config('services.ai_tracking.dataforseo.password'))
+                ->post('https://api.dataforseo.com/v3/'.$path, [$task])->throw()->json();
+            $t = $r['tasks'][0] ?? [];
+            $code = (int) ($t['status_code'] ?? $r['status_code'] ?? 0);
+            if ($code === 20000) {
+                return $t['result'][0] ?? [];
+            }
+            $error = 'DataForSEO '.$code.': '.($t['status_message'] ?? $r['status_message'] ?? 'error');
+            if ($code !== 40101 && $code < 50000) {
+                break;
+            }
+        }
+
+        throw new \RuntimeException($error);
+    }
+
+    /** DataForSEO location for a two-letter country: Google's country codes are 2000 + the ISO number. */
+    private static function location(?string $country): array
+    {
+        $codes = ['sa' => 2682, 'ae' => 2784, 'kw' => 2414, 'qa' => 2634, 'bh' => 2048, 'om' => 2512, 'eg' => 2818, 'jo' => 2400,
+            'lb' => 2422, 'ma' => 2504, 'us' => 2840, 'gb' => 2826, 'uk' => 2826, 'ca' => 2124, 'au' => 2036, 'de' => 2276, 'fr' => 2250, 'in' => 2356];
+        $cc = strtolower((string) $country);
+        if (isset($codes[$cc])) {
+            return ['location_code' => $codes[$cc]];
+        }
+        $name = strlen($cc) === 2 && class_exists(\Locale::class) ? \Locale::getDisplayRegion('-'.strtoupper($cc), 'en') : '';
+
+        return $name !== '' && strcasecmp($name, $cc) !== 0 ? ['location_name' => $name] : ['location_code' => 2840];
     }
 
     public static function domainOf(string $url): string
