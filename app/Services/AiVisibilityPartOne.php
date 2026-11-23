@@ -511,6 +511,9 @@ class AiVisibilityPartOne
                 ->map(fn ($v, $name) => [$name, (int) $v[0], (int) $v[1], (float) $v[2]])
                 ->sortBy([[3, 'desc'], [1, 'desc']])->values()->all(),
             'countries' => $countries,
+            // A month still in progress: GA4 is synced only up to this day.
+            'through' => ($to = $tables['live_sync']['to'] ?? null) && str_starts_with($to, $ym) && $to < Carbon::parse($ym.'-01')->endOfMonth()->toDateString()
+                ? Carbon::parse($to)->format('j M') : null,
             'countrySessions' => $byCountry->isNotEmpty() ? (int) $byCountry->sum(fn ($c) => $c[0]) : null,
             'assistantTop' => $assistantTop,
             'silent' => $silent,

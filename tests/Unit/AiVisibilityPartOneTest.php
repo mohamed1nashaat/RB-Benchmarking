@@ -249,6 +249,10 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertEquals(['ae', 'United Arab Emirates', 20, 0.2, 0, 0.0], $t['countries'][1]);
         $this->assertSame(100, $t['countrySessions']);
         $this->assertSame([['ChatGPT', 190, 8, 2000.0], ['Gemini', 10, 0, 0.0]], $t['assistantValue']);
+        $this->assertNull($t['through']);
+        $part = $this->input(['month' => '2026-11']);
+        $part['tables']['live_sync'] = ['to' => '2026-11-23'];
+        $this->assertSame('23 Nov', AiVisibilityPartOne::build($part)['traffic']['through']);
         $this->assertSame(['assistant' => 'ChatGPT', 'country' => 'Saudi Arabia', 'share' => 70 / 90, 'sessions' => 90], $t['assistantTop'][0]);
 
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input())])->render();
