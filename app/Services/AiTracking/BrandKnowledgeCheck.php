@@ -186,7 +186,7 @@ class BrandKnowledgeCheck
             // Origin and founding year only: company names differ in spelling and legal suffixes, not in fact.
             foreach (['origin', 'founded'] as $f) {
                 $vals = $ok->map(fn ($c) => $c->facts[$f] ?? null)->filter()
-                    ->map(fn ($v) => $f === 'founded' ? (preg_match('/\b(1[89]\d\d|20\d\d)\b/', (string) $v, $y) ? $y[1] : null) : mb_strtolower(trim((string) $v)))
+                    ->map(fn ($v) => $f === 'founded' ? (preg_match('/\b(1[89]\d\d|20\d\d)\b/', (string) $v, $y) ? $y[1] : null) : trim(preg_replace('/[^\p{L}\p{N},]+/u', ' ', mb_strtolower((string) $v))))
                     ->filter()->unique()->values();
                 if ($vals->count() > 1) {
                     $disagree[$f] = $vals->all();
