@@ -963,6 +963,7 @@ class GA4AnalyticsService
      * Monthly tables for the AI Visibility Diagnostics page, straight from GA4:
      *  channels_monthly     {YYYY-MM: {channel: [sessions, key_events, revenue]}}
      *  ai_sources_monthly   {YYYY-MM: {platform: sessions}}
+     *  ai_source_value_monthly {YYYY-MM: {platform: [sessions, key_events, revenue]}} what each assistant brought in
      *  funnel_monthly       {YYYY-MM: {label, events: {event: count}, revenue}}
      *  landing_pages_monthly {YYYY-MM: [[page, sessions, key_events, revenue], ...top 10]}
      *  ai_new_users_monthly {YYYY-MM: new users whose first visit came from AI}
@@ -994,14 +995,17 @@ class GA4AnalyticsService
         $rows = $this->aiReportRows($token, $propertyId, [
             'dateRanges' => $range,
             'dimensions' => [['name' => 'yearMonth'], ['name' => 'sessionSource']],
-            'metrics' => [['name' => 'sessions']],
+            'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
             'dimensionFilter' => $aiOnly,
             'limit' => 5000,
         ]);
         if ($rows !== null) {
             foreach ($rows as $r) {
                 $name = self::aiPlatformName($r[1]);
-                $out['ai_sources_monthly'][$ym($r[0])][$name] = ($out['ai_sources_monthly'][$ym($r[0])][$name] ?? 0) + (int) $r[2];
+                $m = $ym($r[0]);
+                $out['ai_sources_monthly'][$m][$name] = ($out['ai_sources_monthly'][$m][$name] ?? 0) + (int) $r[2];
+                $v = $out['ai_source_value_monthly'][$m][$name] ?? [0, 0, 0.0];
+                $out['ai_source_value_monthly'][$m][$name] = [$v[0] + (int) $r[2], $v[1] + (int) $r[3], round($v[2] + (float) $r[4], 2)];
             }
             foreach ($out['ai_sources_monthly'] ?? [] as &$p) {
                 arsort($p);

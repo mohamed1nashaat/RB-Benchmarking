@@ -48,6 +48,7 @@ class AiVisibilityPartOneTest extends TestCase
                 'channels_monthly' => ['2026-10' => ['AI Assistant' => [200, 8, 2000], 'Paid Search' => [1000, 50, 9000], 'Referral' => [800, 2, 100], 'Paid Social' => [8000, 140, 20000]]],
                 'ai_sources_monthly' => ['2026-10' => ['ChatGPT' => 190, 'Gemini' => 10]],
                 'ai_new_users_monthly' => ['2026-10' => 150],
+                'ai_source_value_monthly' => ['2026-10' => ['Gemini' => [10, 0, 0.0], 'ChatGPT' => [190, 8, 2000.0]]],
                 'ai_countries_monthly' => ['2026-10' => ['AE' => [20, 0, 0.0], 'SA' => [80, 4, 900.0]]],
                 'ai_country_sources_monthly' => ['2026-10' => ['ChatGPT' => ['SA' => 70, 'AE' => 20], 'Perplexity' => ['SA' => 10]]],
                 'captions' => ['Clarity_AI' => 'Captured 27 Oct 2026, last 30 days.'],
@@ -247,11 +248,13 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertEquals(['sa', 'Saudi Arabia', 80, 0.8, 4, 1.0], $t['countries'][0]);
         $this->assertEquals(['ae', 'United Arab Emirates', 20, 0.2, 0, 0.0], $t['countries'][1]);
         $this->assertSame(100, $t['countrySessions']);
+        $this->assertSame([['ChatGPT', 190, 8, 2000.0], ['Gemini', 10, 0, 0.0]], $t['assistantValue']);
         $this->assertSame(['assistant' => 'ChatGPT', 'country' => 'Saudi Arabia', 'share' => 70 / 90, 'sessions' => 90], $t['assistantTop'][0]);
 
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input())])->render();
         $this->assertStringContainsString('AI visitors by country', $html);
         $this->assertStringContainsString('ChatGPT (90 visits): Saudi Arabia 78%', $html);
+        $this->assertStringContainsString('SAR 2,000', $html);
         $nov = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input(['month' => '2026-11']))])->render();
         $this->assertStringContainsString('No AI visits by country for November 2026 yet', $nov);
     }
