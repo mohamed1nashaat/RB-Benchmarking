@@ -966,6 +966,8 @@ class GA4AnalyticsService
      *  funnel_monthly       {YYYY-MM: {label, events: {event: count}, revenue}}
      *  landing_pages_monthly {YYYY-MM: [[page, sessions, key_events, revenue], ...top 10]}
      *  ai_new_users_monthly {YYYY-MM: new users whose first visit came from AI}
+     *  ai_countries_monthly {YYYY-MM: {country code: [sessions, key_events, revenue]}} AI visitors by country
+     *  ai_country_sources_monthly {YYYY-MM: {platform: {country code: sessions}}}
      * Each table is omitted when its GA4 query fails, so callers never overwrite with blanks.
      */
     public function getAiReportTables(Integration $integration, string $propertyId, string $startDate, string $endDate): array
@@ -1018,6 +1020,28 @@ class GA4AnalyticsService
         if ($rows !== null) {
             foreach ($rows as $r) {
                 $out['ai_new_users_monthly'][$ym($r[0])] = (int) $r[1];
+            }
+        }
+
+        // Where AI visitors are: GA4's country for sessions that came from an AI assistant, per assistant.
+        $rows = $this->aiReportRows($token, $propertyId, [
+            'dateRanges' => $range,
+            'dimensions' => [['name' => 'yearMonth'], ['name' => 'countryId'], ['name' => 'sessionSource']],
+            'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
+            'dimensionFilter' => $aiOnly,
+            'limit' => 10000,
+        ]);
+        if ($rows !== null) {
+            foreach ($rows as $r) {
+                $cc = strtoupper($r[1]);
+                if (! preg_match('/^[A-Z]{2}$/', $cc)) {
+                    continue;   // (not set)
+                }
+                $m = $ym($r[0]);
+                $c = $out['ai_countries_monthly'][$m][$cc] ?? [0, 0, 0.0];
+                $out['ai_countries_monthly'][$m][$cc] = [$c[0] + (int) $r[3], $c[1] + (int) $r[4], round($c[2] + (float) $r[5], 2)];
+                $name = self::aiPlatformName($r[2]);
+                $out['ai_country_sources_monthly'][$m][$name][$cc] = ($out['ai_country_sources_monthly'][$m][$name][$cc] ?? 0) + (int) $r[3];
             }
         }
 
