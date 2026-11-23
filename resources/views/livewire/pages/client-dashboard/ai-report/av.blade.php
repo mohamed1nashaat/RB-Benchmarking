@@ -9,7 +9,10 @@
     $pct = fn ($v, $d = 1) => $v === null ? '—' : number_format($v * 100, $d).'%';
     $flag = fn (string $cc) => strlen($cc) === 2 ? implode('', array_map(fn ($c) => mb_chr(127397 + ord($c)), str_split(strtoupper($cc)))) : '';
     $nb = fn ($v) => $v === null ? '—' : $v;
-    $noSem = 'No Semrush capture covers '.$av['monthLabel'].'. Upload the brand topics and prompts exports in Data & settings.';
+    $isTrk = ($V['source'] ?? null) === 'tracker';
+    $noSem = 'No AI answers for '.$av['monthLabel'].': the weekly tracker did not run that month and no Semrush capture covers it.';
+    $G = $V['volume']['gsc'] ?? null;
+    $gscSpan = $G && $G['partial'] && $G['to'] ? $G['from'].' to '.$G['to'] : null;
 
     // Bars: rows [[label, value, ?key]], value scaled to the largest unless $abs.
     $bars = function (array $rows, callable $fmt, array $o = []) {
@@ -56,7 +59,7 @@
         return $svg.'</svg>';
     };
     $legend = fn (array $items) => implode('', array_map(fn ($d) => '<div><i style="background:'.$d[2].'"></i><span'.(! empty($d[3]) ? ' class="me"' : '').'>'.e($d[0]).'</span><span class="v">'.e($d[1]).'</span></div>', $items));
-    $keys = fn (array $labels) => implode('', array_map(fn ($t, $i) => '<span><i style="background:'.\App\Services\AiVisibilityPartOne::SERIES[$i % 5].'"></i>'.e($t).'</span>', $labels, array_keys($labels)));
+    $keys = fn (array $labels) => implode('', array_map(fn ($t, $i) => '<span><i style="background:'.\App\Services\AiVisibilityPartOne::SERIES[$i % 6].'"></i>'.e($t).'</span>', $labels, array_keys($labels)));
 
     $niceMax = function ($v) {
         if ($v <= 0) return 1;
@@ -83,7 +86,7 @@
             $isMe = $B[$k]['client'] ?? false;
             $svg .= '<text x="'.round($m['l'] + $gi * $gw + $gw / 2, 2).'" y="'.($H - $m['b'] + 18).'" text-anchor="middle"'.($isMe ? ' style="fill:var(--fg);font-weight:600"' : '').'>'.e($B[$k]['name']).'</text>';
             foreach ($values[$k] ?? [] as $si => $v) {
-                $svg .= '<rect data-tip="'.e($B[$k]['name'].' · '.$series[$si].': '.($isPct ? $pct($v) : $int($v))).'" x="'.round($gx + $si * $bw + $bw * 0.06, 2).'" width="'.round($bw * 0.88, 2).'" y="'.round($y($v), 2).'" height="'.round(max(0, $y(0) - $y($v)), 2).'" rx="2" fill="'.\App\Services\AiVisibilityPartOne::SERIES[$si % 5].'"/>';
+                $svg .= '<rect data-tip="'.e($B[$k]['name'].' · '.$series[$si].': '.($isPct ? $pct($v) : $int($v))).'" x="'.round($gx + $si * $bw + $bw * 0.06, 2).'" width="'.round($bw * 0.88, 2).'" y="'.round($y($v), 2).'" height="'.round(max(0, $y(0) - $y($v)), 2).'" rx="2" fill="'.\App\Services\AiVisibilityPartOne::SERIES[$si % 6].'"/>';
             }
         }
 
@@ -112,21 +115,32 @@
 
     // Eye icon on every box: how the number is worked out, where it comes from, what it is for.
     $vol = $V['volume'] ?? [];
-    $semSrc = $V['available']
-        ? 'Semrush AI Visibility exports uploaded in Data & settings, captured '.$V['captured'].'. For '.$client.': '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' prompts on '.implode(', ', array_column($V['llm'], 0)).'.'
-        : 'Semrush AI Visibility exports uploaded in Data & settings. None covers '.$av['monthLabel'].' yet.';
-    $mkSrc = $mk ? ' Brands with a prompt export: '.collect($mk['brands'])->map(fn ($k) => $B[$k]['name'])->implode(', ').'.'.($mk['missing'] ? ' Not included yet: '.implode(', ', $mk['missing']).'.' : '') : '';
+    $semSrc = ! $V['available']
+        ? 'No tracker answers and no Semrush capture for '.$av['monthLabel'].'.'
+        : ($isTrk
+            ? 'Weekly AI question tracker: '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' tracked questions in '.$av['monthLabel'].' (runs on '.implode(', ', $V['runDates']).'), from '.implode(', ', array_column($V['llm'], 0)).'. The simulated open model is left out.'
+            : 'Semrush AI Visibility exports (being replaced; the tracker has no answers for this month), captured '.$V['captured'].'. For '.$client.': '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' prompts on '.implode(', ', array_column($V['llm'], 0)).'.');
+    $mkSrc = ! $mk ? '' : ($isTrk ? ' All '.count($mk['brands']).' tracked brands are counted.'
+        : ' Brands with a prompt export: '.collect($mk['brands'])->map(fn ($k) => $B[$k]['name'])->implode(', ').'.'.($mk['missing'] ? ' Not included yet: '.implode(', ', $mk['missing']).'.' : ''));
+    $menHow = $isTrk
+        ? 'Mentions: tracker answers that name '.$client.'. Citations: answers that link to one of '.$client.'\'s pages. Every weekly run counts, so a full month holds about four runs.'
+        : 'Mentions: answers in the Semrush prompts export that name '.$client.'. Citations: answers that link to one of '.$client.'\'s pages.';
+    $impHow = ($vol['impSource'] ?? null) === 'gsc'
+        ? 'Impressions: how often Google showed '.$client.'\'s site inside AI Overviews and AI Mode, counted by Search Console. Observed, not estimated'.($gscSpan ? '; this month\'s export covers '.$gscSpan.' only' : '').'.'
+        : (($vol['impSource'] ?? null) === 'semrush'
+            ? 'Impressions: no Search Console numbers for this month, so this is Semrush\'s estimate: each topic\'s monthly searches ('.number_format($vol['demand'] ?? 0).' across '.number_format($vol['topics'] ?? 0).' topics) times the share of AI answers naming '.$client.', added up.'
+            : 'Impressions: no Search Console numbers for this month.');
     $trSrc = 'Weekly prompt tracker: the tracked questions are asked every Monday on each AI source and the full answers are stored. '.number_format($TR['answers']).' answers in '.$av['monthLabel'].'.';
     $nbHow = 'Only questions that name no tracked brand count, so brand searches do not inflate anyone\'s share.';
     $why = [
         'vol' => [
-            'Impressions: for each of the '.number_format($vol['topics'] ?? 0).' Semrush topics where '.$client.' appears, the topic\'s monthly searches ('.number_format($vol['demand'] ?? 0).' in all) times the share of AI answers in that topic that name '.$client.', added up. An estimate, not a count. Mentions: answers in the prompts export that name '.$client.'. Citations: answers that link to one of '.$client.'\'s pages.',
-            $semSrc,
+            $impHow.' '.$menHow,
+            (($vol['impSource'] ?? null) === 'gsc' ? 'Impressions: Google Search Console (AI Overviews and AI Mode), from the workbook in Data & settings. ' : '').$semSrc,
             'The size of '.$client.'\'s presence in AI answers. Compare it month to month.',
         ],
         'sov' => [
-            'Each brand\'s mentions plus citations, divided by the total for every tracked brand that has a Semrush summary.',
-            'Semrush brand summaries, one per brand.'.($V['available'] && $V['sovMissing'] ? ' No summary yet for '.implode(', ', $V['sovMissing']).'.' : ''),
+            $isTrk ? 'Each brand\'s mentions plus citations across every tracker answer this month, divided by the total for all tracked brands. Brands no AI named are left out of the chart.' : 'Each brand\'s mentions plus citations, divided by the total for every tracked brand that has a Semrush summary.',
+            $isTrk ? $semSrc : 'Semrush brand summaries, one per brand (being replaced).'.($V['available'] && $V['sovMissing'] ? ' No summary yet for '.implode(', ', $V['sovMissing']).'.' : ''),
             'How much of the AI conversation '.$client.' owns against competitors.',
         ],
         'sent' => [
@@ -135,7 +149,7 @@
             'Whether AIs recommend '.$client.' or only list it. A low positive share points to reviews or claims worth fixing.',
         ],
         'top5' => [
-            $client.'\'s answers grouped by Semrush topic. Each bar is mentions plus citations in that topic, branded questions included.',
+            $client.'\'s answers grouped by '.($isTrk ? 'the tracked question\'s topic label (most topics hold one question until the new question list groups them)' : 'Semrush topic').'. Each bar is mentions plus citations in that topic, branded questions included.',
             $semSrc,
             'The subjects '.$client.' is already known for in AI answers.',
         ],
@@ -161,32 +175,32 @@
         ],
         'mmen' => [
             $nbHow.' Each brand\'s mentions in those answers, divided by all brands\' mentions.',
-            'Semrush prompts export per brand.'.$mkSrc,
+            $semSrc.$mkSrc,
             'Who wins the open questions buyers ask before they pick a brand.',
         ],
         'mcit' => [
             $nbHow.' Each brand\'s links in those answers, divided by all brands\' links.',
-            'Semrush prompts export per brand.'.$mkSrc,
+            $semSrc.$mkSrc,
             'Whose site AI points buyers to on open questions.',
         ],
         'tcm' => [
             $nbHow.' The 5 countries with the most mentions overall; each bar is one brand\'s mention count there.',
-            'Semrush prompts export per brand.'.$mkSrc,
+            $semSrc.$mkSrc,
             'Where each competitor is strong, country by country.',
         ],
         'tcc' => [
             $nbHow.' Same 5 countries; each bar is one brand\'s citation count there.',
-            'Semrush prompts export per brand.'.$mkSrc,
+            $semSrc.$mkSrc,
             'Where each competitor\'s site gets linked, country by country.',
         ],
         'hm' => [
             $nbHow.' The 7 topics with the most mentions. Each cell is the brand\'s share of the mentions in that topic. Outlined = leader, — = no prompt export for that brand.',
-            'Semrush topics and prompts exports.'.$mkSrc,
+            $semSrc.$mkSrc,
             'Which topics to go after: where a competitor leads and '.$client.' is weak.',
         ],
         'hc' => [
             $nbHow.' The 7 topics with the most citations. Each cell is the brand\'s share of the links in that topic.',
-            'Semrush topics and prompts exports.'.$mkSrc,
+            $semSrc.$mkSrc,
             'Which topics need content AI will link to.',
         ],
         'csent' => [
@@ -196,7 +210,7 @@
         ],
         'sllm' => [
             $nbHow.' Inside each AI model, each brand\'s mentions plus citations divided by all brands\'.',
-            'Semrush prompts export per brand.'.$mkSrc,
+            $semSrc.$mkSrc,
             'Which model favours which brand.',
         ],
         'pages' => [
@@ -248,7 +262,7 @@
   --panel: linear-gradient(160deg, #1c2130 0%, #161b22 100%); --panel-flat: #161b22;
   --fg: #FFFFFF; --muted: #A8A8A4; --line: rgba(255,255,255,0.08); --line-top: rgba(255,255,255,0.13);
   --ok: #22C55E; --warn: #EAB308; --grid: rgba(255,255,255,0.07); --bar: #555552;
-  --s1: #EF4444; --s2: #FCA5A5; --s3: #D4D4D2; --s4: #8E8E8A; --s5: #555552;
+  --s1: #EF4444; --s2: #FCA5A5; --s3: #D4D4D2; --s4: #8E8E8A; --s5: #555552; --s6: #B5ADA5;
   --o1: #D4D4D2; --o2: #A8A8A4; --o3: #787774; --o4: #555552;
   --sans: 'Geist', 'Geist Sans', system-ui, -apple-system, sans-serif;
   --serif: var(--sans);
@@ -257,7 +271,7 @@ html[dir="rtl"] .av { --sans: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-s
 html[data-theme="light"] .av {
   --panel: #FFFFFF; --panel-flat: #FFFFFF; --fg: #111111; --muted: #787774; --line: #EAEAEA; --line-top: #EAEAEA;
   --ok: #16A34A; --warn: #D97706; --grid: #F1F1EF; --bar: #D4D4D2;
-  --s1: #EF4444; --s2: #FCA5A5; --s3: #3F3F3C; --s4: #787774; --s5: #C4C4C0;
+  --s1: #EF4444; --s2: #FCA5A5; --s3: #3F3F3C; --s4: #787774; --s5: #C4C4C0; --s6: #9C948C;
   --o1: #3F3F3C; --o2: #787774; --o3: #A8A8A4; --o4: #D4D4D2;
 }
 .av, .av * { box-sizing: border-box; }
@@ -373,20 +387,20 @@ html[data-theme="light"] .av {
   <header class="av-top">
     <div>
       <h1 class="av-title">AI Visibility Report · {{ $client }}</h1>
-      <p class="av-sub">Part 1: AI visibility, market and competitors · {{ $av['monthLabel'] }}@if($V['available']) · {{ number_format($V['nonBrandedPrompts']) }} non-branded prompts, {{ $V['models'] }} AI models, Semrush capture {{ $V['captured'] }}@endif</p>
+      <p class="av-sub">Part 1: AI visibility, market and competitors · {{ $av['monthLabel'] }}@if($V['available']) · {{ number_format($V['nonBrandedPrompts']) }} non-branded questions, {{ $V['models'] }} AI sources, {{ $isTrk ? 'tracker runs '.implode(', ', $V['runDates']) : 'Semrush capture '.$V['captured'] }}@endif</p>
     </div>
-    <span class="av-pill {{ $V['available'] && $T['available'] ? 'real' : 'warn' }}">Visibility sections: {{ $V['available'] ? 'Semrush '.$V['captured'] : 'no capture' }} · Traffic: {{ $T['available'] ? 'GA4 live sync' : 'no data' }}</span>
+    <span class="av-pill {{ $V['available'] && $T['available'] ? 'real' : 'warn' }}">Visibility: {{ ! $V['available'] ? 'no answers' : ($isTrk ? 'weekly tracker' : 'Semrush '.$V['captured']) }}{{ $G ? ' · Search Console' : '' }} · Traffic: {{ $T['available'] ? 'GA4 live sync' : 'no data' }}</span>
   </header>
 
   <section class="av-sec" id="overview">
     <h2 class="av-sh">Overview</h2>
     <div class="av-g4">
       <div class="av-mod">
-        <div class="av-mh"><div><p class="av-mt">Volume metrics</p><p class="av-ms">{{ $client }}, all models</p></div>{!! $eye('vol') !!}</div>
+        <div class="av-mh"><div><p class="av-mt">Volume metrics</p><p class="av-ms">{{ $client }}, {{ $isTrk ? 'all AI sources' : 'all models' }}</p></div>{!! $eye('vol') !!}</div>
         <div class="av-vol">
-          <div><span class="k">Impressions<small>Estimated</small></span><span class="v">{{ $V['available'] ? $int($V['volume']['imp']) : '—' }}</span></div>
-          <div><span class="k">Mentions<small>Answers naming {{ $client }}</small></span><span class="v">{{ $V['available'] ? $int($V['volume']['men']) : '—' }}</span></div>
-          <div><span class="k">Citations<small>Links to {{ $client }} pages</small></span><span class="v">{{ $V['available'] ? $int($V['volume']['cit']) : '—' }}</span></div>
+          <div><span class="k">Impressions<small>{{ ($vol['impSource'] ?? null) === 'gsc' ? 'Google AI, Search Console'.($gscSpan ? ' · '.$gscSpan : '') : (($vol['impSource'] ?? null) === 'semrush' ? 'Estimated (Semrush)' : 'No Search Console data') }}</small></span><span class="v">{{ $int($vol['imp'] ?? null) }}</span></div>
+          <div><span class="k">Mentions<small>Answers naming {{ $client }}</small></span><span class="v">{{ $V['available'] ? $int($vol['men']) : '—' }}</span></div>
+          <div><span class="k">Citations<small>Links to {{ $client }} pages</small></span><span class="v">{{ $V['available'] ? $int($vol['cit']) : '—' }}</span></div>
         </div>
       </div>
       <div class="av-mod">
@@ -405,7 +419,7 @@ html[data-theme="light"] .av {
           <p class="av-note">Green is positive. The grey remainder is neutral or negative.</p>
         @else
           <p class="av-big">—</p>
-          <p class="av-note">No sentiment for {{ $av['monthLabel'] }} yet. Semrush exports carry no sentiment; it comes from the weekly prompt tracker's answers, and none are stored for this month.</p>
+          <p class="av-note">No sentiment for {{ $av['monthLabel'] }} yet. It comes from the weekly tracker's answers, and none are stored for this month.</p>
         @endif
       </div>
       <div class="av-mod">
@@ -427,15 +441,15 @@ html[data-theme="light"] .av {
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Mentions by LLM</p><p class="av-ms">Where {{ $client }} gets named</p></div>{!! $eye('lmen') !!}</div>
         @if($V['available'] && $V['llm'])
-          <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r, $i) => [$r[0], $r[1], \App\Services\AiVisibilityPartOne::SERIES[$i % 5], $r[0].': '.$pct($r[1])], $V['llm'], array_keys($V['llm'])), true) !!}{!! $tipBox !!}</div>
-            <div class="av-legend">{!! $legend(array_map(fn ($r, $i) => [$r[0], $pct($r[1]), \App\Services\AiVisibilityPartOne::SERIES[$i % 5]], $V['llm'], array_keys($V['llm']))) !!}</div></div>
+          <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r, $i) => [$r[0], $r[1], \App\Services\AiVisibilityPartOne::SERIES[$i % 6], $r[0].': '.$pct($r[1])], $V['llm'], array_keys($V['llm'])), true) !!}{!! $tipBox !!}</div>
+            <div class="av-legend">{!! $legend(array_map(fn ($r, $i) => [$r[0], $pct($r[1]), \App\Services\AiVisibilityPartOne::SERIES[$i % 6]], $V['llm'], array_keys($V['llm']))) !!}</div></div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Citations per LLM</p><p class="av-ms">Where {{ $client }} pages get linked</p></div>{!! $eye('lcit') !!}</div>
         @if($V['available'] && $V['llm'])
-          <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r, $i) => [$r[0], $r[2], \App\Services\AiVisibilityPartOne::SERIES[$i % 5], $r[0].': '.$pct($r[2])], $V['llm'], array_keys($V['llm'])), false) !!}{!! $tipBox !!}</div>
-            <div class="av-legend">{!! $legend(array_map(fn ($r, $i) => [$r[0], $pct($r[2]), \App\Services\AiVisibilityPartOne::SERIES[$i % 5]], $V['llm'], array_keys($V['llm']))) !!}</div></div>
+          <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r, $i) => [$r[0], $r[2], \App\Services\AiVisibilityPartOne::SERIES[$i % 6], $r[0].': '.$pct($r[2])], $V['llm'], array_keys($V['llm'])), false) !!}{!! $tipBox !!}</div>
+            <div class="av-legend">{!! $legend(array_map(fn ($r, $i) => [$r[0], $pct($r[2]), \App\Services\AiVisibilityPartOne::SERIES[$i % 6]], $V['llm'], array_keys($V['llm']))) !!}</div></div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
     </div>
@@ -493,7 +507,7 @@ html[data-theme="light"] .av {
         <div class="av-bars">{!! $bars(array_map(fn ($b) => [$b['name'].' · '.$int($b['pos']).' of '.$int($b['men']), $b['s']], $cs), fn ($v) => $pct($v, 0), ['abs' => true, 'fill' => 'ok', 'cls' => 'sent', 'me' => fn ($r) => str_starts_with($r[0], $client.' · ')]) !!}</div>
         <p class="av-note">Positive mentions out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
       @else
-        <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }} yet. It needs the full answer text, which comes from the weekly prompt tracker; Semrush exports only carry a short excerpt and no sentiment.</p>
+        <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }} yet. It comes from the weekly tracker's answers, and none are stored for this month.</p>
       @endif
     </div>
     <div class="av-mod">
@@ -514,7 +528,7 @@ html[data-theme="light"] .av {
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Top domains cited on non-branded topics</p><p class="av-ms">Third-party sources, share of all non-brand citations</p></div>{!! $eye('doms') !!}</div>
         @if($TR['domains'])<div class="av-bars">{!! $bars($TR['domains'], $pct) !!}</div>
-        @else<p class="av-note">No source list for {{ $av['monthLabel'] }} yet. Semrush exports only count sources; the domains come from the weekly prompt tracker's answers.</p>@endif
+        @else<p class="av-note">No source list for {{ $av['monthLabel'] }} yet. The domains come from the weekly tracker's answers, and none are stored for this month.</p>@endif
       </div>
     </div>
   </section>
@@ -569,21 +583,22 @@ html[data-theme="light"] .av {
           <div><span>{{ $sec }}@if($what)<small>{{ $what }}</small>@endif</span><span class="{{ $cls }}">{{ $status }}<small>{{ $detail }}</small></span><span class="av-stack">@foreach($stack as [$tag, $live])<b @class(['next' => ! $live])>{{ $tag }}</b>@endforeach</span></div>
         @endforeach
       </div>
-      <p class="av-pipe"><b>Pipeline for every section:</b> source export or connector → upload or live sync in Data &amp; settings → stored in the <b>MySQL</b> database (Semrush reports, monthly GA4 rows, workbook tables, prompt tracker answers) → <b>AiVisibilityPartOne</b> works out every metric once → this report.</p>
+      <p class="av-pipe"><b>Pipeline for every section:</b> source export or connector → upload or live sync in Data &amp; settings → stored in the <b>MySQL</b> database (weekly tracker answers, monthly GA4 and Search Console rows, workbook tables; Semrush reports only for months before the tracker) → <b>AiVisibilityPartOne</b> works out every metric once → this report.</p>
     </div>
   </section>
 
   <details>
     <summary>Definitions and method</summary>
     <ul>
-      <li><b>The visibility sections come from Semrush AI Visibility</b>: the brand topics and prompts exports uploaded in Data &amp; settings{{ $V['available'] ? ', captured '.$V['captured'] : '' }}. Competitors without a prompt export appear only in share of voice.</li>
-      <li><b>Mention</b>: one answer (one prompt, one model, one country) that names the brand. <b>Citation</b>: a link to a page on the brand's own domain inside an answer.</li>
-      <li><b>Share of voice</b>: the brand's mentions plus citations, divided by the mentions plus citations of all tracked brands with a Semrush summary.</li>
+      @if($isTrk)<li><b>The visibility sections come from the weekly AI question tracker</b>: the tracked questions are asked every Monday on ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews and AI Mode, and the full answers are stored. {{ $av['monthLabel'] }} has {{ number_format($V['answers']) }} answers. The simulated open model is left out.</li>
+      @else<li><b>The visibility sections come from Semrush AI Visibility</b>, which is being replaced: the weekly tracker has no answers for {{ $av['monthLabel'] }}{{ $V['available'] ? ', so the Semrush capture of '.$V['captured'].' is shown' : '' }}. Competitors without a prompt export appear only in share of voice.</li>@endif
+      <li><b>Mention</b>: one answer (one question, one AI source, one country) that names the brand. <b>Citation</b>: a link to a page on the brand's own domain inside an answer.</li>
+      <li><b>Share of voice</b>: the brand's mentions plus citations, divided by the mentions plus citations of all tracked brands{{ $isTrk ? '' : ' with a Semrush summary' }}.</li>
       <li><b>Sentiment</b>: positive mentions divided by all mentions of that brand, from the weekly prompt tracker's answers.</li>
-      <li><b>Impressions (estimated)</b>: for each Semrush topic, its monthly demand times the share of answers that named {{ $client }}, summed. Observed impressions exist only for Google AI Overviews and AI Mode (Search Console).</li>
-      <li><b>Country</b>: the location the prompt was run from, not where a reader sits. The report lists the top 5 by mentions.</li>
+      <li><b>Impressions</b>: how often Google showed {{ $client }}'s site in AI Overviews and AI Mode, from Search Console (observed). Other AI assistants publish no impression counts. Only when a month has no Search Console numbers does the report fall back to Semrush's estimate.</li>
+      <li><b>Country</b>: the location the question was asked from, not where a reader sits. The report lists the top 5 by mentions.</li>
       <li><b>AI traffic and behaviour is real data</b> from {{ $client }}'s GA4 (live sync) and the Clarity export filtered to AI visitors. AI sessions are a floor: Google AI Overviews clicks arrive as Google organic, and some assistants send no referrer. Top cited pages come from Clarity, which reports Copilot citations.</li>
-      <li>Topics are Semrush's topic names. Every market number counts only non-branded prompts (no tracked brand name, in any spelling, in the prompt or its topic): each brand's mentions and citations are counted inside those answers.</li>
+      <li>{{ $isTrk ? 'Topics are the tracked questions\' topic labels.' : 'Topics are Semrush\'s topic names.' }} Every market number counts only non-branded questions (no tracked brand name, in any spelling, in the prompt or its topic): each brand's mentions and citations are counted inside those answers.</li>
     </ul>
   </details>
 </div>
