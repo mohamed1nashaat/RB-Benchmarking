@@ -265,4 +265,62 @@ class AiVisibilityPartOneTest extends TestCase
         $nov = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input(['month' => '2026-11']))])->render();
         $this->assertStringContainsString('No AI visits by country for November 2026 yet', $nov);
     }
+
+    public function test_any_date_range_totals_daily_ga4_tracker_answers_and_google_ai_impressions(): void
+    {
+        $in = $this->input([
+            'from' => '2026-11-10', 'to' => '2026-11-16',
+            'runs' => [
+                ['prompt' => 'best honey shop', 'engine' => 'chatgpt', 'run_on' => '2026-11-12', 'mentioned' => true, 'cited' => false, 'sentiment' => 'positive', 'sources' => [], 'brands' => []],
+                ['prompt' => 'best honey shop', 'engine' => 'chatgpt', 'run_on' => '2026-11-20', 'mentioned' => true, 'cited' => false, 'sentiment' => 'negative', 'sources' => [], 'brands' => []],
+            ],
+        ]);
+        $in['tables'] += [
+            'channels_daily' => [
+                '2026-11-09' => ['AI Assistant' => [99, 9, 999.0]],
+                '2026-11-10' => ['AI Assistant' => [10, 1, 100.0], 'Paid Search' => [90, 4, 400.0]],
+                '2026-11-16' => ['AI Assistant' => [5, 0, 0.0], 'Paid Search' => [45, 1, 50.0]],
+            ],
+            'ai_source_value_daily' => ['2026-11-10' => ['ChatGPT' => [10, 1, 100.0]], '2026-11-16' => ['ChatGPT' => [4, 0, 0.0], 'Gemini' => [1, 0, 0.0]]],
+            'ai_countries_daily' => ['2026-11-10' => ['SA' => [8, 1, 100.0], 'EG' => [2, 0, 0.0]], '2026-11-16' => ['SA' => [5, 0, 0.0]]],
+            'ai_country_sources_daily' => ['2026-11-10' => ['ChatGPT' => ['SA' => 8, 'EG' => 2]]],
+            'ai_new_users_daily' => ['2026-11-10' => 7, '2026-11-20' => 50],
+            'gsc_daily' => [['2026-11-09', 1, 1, 500], ['2026-11-10', 1, 1, 100], ['2026-11-11', 1, 1, 120]],
+        ];
+        $av = AiVisibilityPartOne::build($in);
+
+        $this->assertSame('10 – 16 Nov 2026', $av['monthLabel']);
+        $this->assertSame(['from' => '2026-11-10', 'to' => '2026-11-16', 'days' => 7], $av['range']);
+        $t = $av['traffic'];
+        $this->assertSame(15, $t['sessions']);                    // 10 + 5, the 9th is outside
+        $this->assertEqualsWithDelta(15 / 150, $t['share'], 1e-9);
+        $this->assertSame(7, $t['newUsers']);
+        $this->assertEquals(['sa', 'Saudi Arabia', 13, 13 / 15, 1, 1.0], $t['countries'][0]);
+        $this->assertSame([['ChatGPT', 14, 1, 100.0], ['Gemini', 1, 0, 0.0]], $t['assistantValue']);
+        // Only the answer inside the range counts.
+        $this->assertEquals(['pos' => 1, 'men' => 1, 's' => 1.0], $av['tracker']['sentiment']);
+        // Google AI impressions: 2 of the 7 days are in Search Console.
+        $this->assertSame(['imp' => 220, 'days' => 2, 'from' => '10 Nov', 'to' => '11 Nov', 'partial' => true], $av['visibility']['volume']['gsc']);
+        $this->assertSame('3 – 9 Oct', AiVisibilityPartOne::rangeLabel('2026-10-03', '2026-10-09', true));
+        $this->assertSame('28 Dec 2025 – 3 Jan 2026', AiVisibilityPartOne::rangeLabel('2025-12-28', '2026-01-03'));
+    }
+
+    public function test_period_presets_and_last_n_days(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow('2026-11-23');
+        \Carbon\Carbon::setTestNow('2026-11-23');
+        $c = new \App\Livewire\Pages\ClientDashboard;
+        $c->setAiPeriod('7d');
+        $this->assertSame(['2026-11-17', '2026-11-23', '7d'], [$c->aiFrom, $c->aiTo, $c->aiPreset]);
+        $c->setAiPeriod('90d');
+        $this->assertSame('2026-08-24', $c->aiFrom);
+        $c->setAiPeriod('last_month');
+        $this->assertSame(['2026-10-01', '2026-10-31'], [$c->aiFrom, $c->aiTo]);
+        $c->updatedAiDays('45');
+        $this->assertSame(['2026-10-10', '2026-11-23', 'days', 45], [$c->aiFrom, $c->aiTo, $c->aiPreset, $c->aiDays]);
+        $c->updatedAiDays('9999');
+        $this->assertSame(400, $c->aiDays);
+        \Illuminate\Support\Carbon::setTestNow();
+        \Carbon\Carbon::setTestNow();
+    }
 }

@@ -973,6 +973,12 @@ class GA4AnalyticsService
      *  ai_new_users_monthly {YYYY-MM: new users whose first visit came from AI}
      *  ai_countries_monthly {YYYY-MM: {country code: [sessions, key_events, revenue]}} AI visitors by country
      *  ai_country_sources_monthly {YYYY-MM: {platform: {country code: sessions}}}
+     * And the same by day for the last 400 days, so the report can total any date range:
+     *  channels_daily {YYYY-MM-DD: {channel: [sessions, key_events, revenue]}}
+     *  ai_source_value_daily {YYYY-MM-DD: {platform: [sessions, key_events, revenue]}}
+     *  ai_countries_daily {YYYY-MM-DD: {country code: [sessions, key_events, revenue]}}
+     *  ai_country_sources_daily {YYYY-MM-DD: {platform: {country code: sessions}}}
+     *  ai_new_users_daily {YYYY-MM-DD: new users whose first visit came from AI}
      * Each table is omitted when its GA4 query fails, so callers never overwrite with blanks.
      */
     public function getAiReportTables(Integration $integration, string $propertyId, string $startDate, string $endDate): array
@@ -1050,6 +1056,54 @@ class GA4AnalyticsService
                 $out['ai_countries_monthly'][$m][$cc] = [$c[0] + (int) $r[3], $c[1] + (int) $r[4], round($c[2] + (float) $r[5], 2)];
                 $name = self::aiPlatformName($r[2]);
                 $out['ai_country_sources_monthly'][$m][$name][$cc] = ($out['ai_country_sources_monthly'][$m][$name][$cc] ?? 0) + (int) $r[3];
+            }
+        }
+
+        // Daily tables (last 400 days) for date-range filtering.
+        $dayRange = [['startDate' => max($startDate, now()->subDays(400)->toDateString()), 'endDate' => $endDate]];
+        $d = fn ($v) => substr($v, 0, 4).'-'.substr($v, 4, 2).'-'.substr($v, 6, 2);
+        $rows = $this->aiReportRows($token, $propertyId, [
+            'dateRanges' => $dayRange,
+            'dimensions' => [['name' => 'date'], ['name' => 'sessionDefaultChannelGroup']],
+            'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
+            'limit' => 20000,
+        ]);
+        if ($rows !== null) {
+            foreach ($rows as $r) {
+                $out['channels_daily'][$d($r[0])][$r[1]] = [(int) $r[2], (int) $r[3], round((float) $r[4], 2)];
+            }
+        }
+        $rows = $this->aiReportRows($token, $propertyId, [
+            'dateRanges' => $dayRange,
+            'dimensions' => [['name' => 'date'], ['name' => 'countryId'], ['name' => 'sessionSource']],
+            'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
+            'dimensionFilter' => $aiOnly,
+            'limit' => 20000,
+        ]);
+        if ($rows !== null) {
+            foreach ($rows as $r) {
+                $day = $d($r[0]);
+                $name = self::aiPlatformName($r[2]);
+                $v = $out['ai_source_value_daily'][$day][$name] ?? [0, 0, 0.0];
+                $out['ai_source_value_daily'][$day][$name] = [$v[0] + (int) $r[3], $v[1] + (int) $r[4], round($v[2] + (float) $r[5], 2)];
+                $cc = strtoupper($r[1]);
+                if (preg_match('/^[A-Z]{2}$/', $cc)) {
+                    $c = $out['ai_countries_daily'][$day][$cc] ?? [0, 0, 0.0];
+                    $out['ai_countries_daily'][$day][$cc] = [$c[0] + (int) $r[3], $c[1] + (int) $r[4], round($c[2] + (float) $r[5], 2)];
+                    $out['ai_country_sources_daily'][$day][$name][$cc] = ($out['ai_country_sources_daily'][$day][$name][$cc] ?? 0) + (int) $r[3];
+                }
+            }
+        }
+        $rows = $this->aiReportRows($token, $propertyId, [
+            'dateRanges' => $dayRange,
+            'dimensions' => [['name' => 'date']],
+            'metrics' => [['name' => 'newUsers']],
+            'dimensionFilter' => ['filter' => ['fieldName' => 'firstUserDefaultChannelGroup', 'stringFilter' => ['matchType' => 'EXACT', 'value' => self::AI_CHANNEL]]],
+            'limit' => 1000,
+        ]);
+        if ($rows !== null) {
+            foreach ($rows as $r) {
+                $out['ai_new_users_daily'][$d($r[0])] = (int) $r[1];
             }
         }
 
