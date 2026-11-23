@@ -225,3 +225,11 @@ foreach (array_keys(\App\Services\AiTracking\AiEngineClient::ENGINES) as $engine
         ->onFailure($onFailure('ai:track-prompts --engine='.$engine))
         ->description('Weekly AI prompt tracking: '.$engine.' (mentions, rank, citations)');
 }
+
+// Brand knowledge check: what each AI says about the client and its main competitors, monthly.
+Schedule::command('ai:brand-check')
+    ->monthlyOn(1, '07:00')
+    ->withoutOverlapping(240)
+    ->runInBackground()
+    ->onFailure($onFailure('ai:brand-check'))
+    ->description('Monthly AI brand knowledge check (memory vs web search, Arabic and English)');

@@ -1,0 +1,203 @@
+<?php
+
+namespace App\Services\AiTracking;
+
+use App\Models\AiBrandCheck;
+use App\Models\AiPromptRun;
+use App\Models\AiTrackingProfile;
+use App\Services\OllamaService;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Brand knowledge check: asks each AI "what do you know about this brand?" and stores what it says.
+ *
+ * ChatGPT, Gemini and Claude are asked twice: from memory (web search off, so only what they learned in
+ * training) and with web search on. Perplexity and Google AI Mode always search, so they are asked once.
+ * Each answer is asked in Arabic and English, and the facts it states are pulled out into fields so the
+ * AIs can be compared with each other and with the brand's real facts.
+ */
+class BrandKnowledgeCheck
+{
+    /** Sources and the modes each one supports. */
+    public const PLAN = [
+        'chatgpt' => ['memory', 'web'],
+        'gemini' => ['memory', 'web'],
+        'claude' => ['memory', 'web'],
+        'perplexity' => ['web'],
+        'google_ai_mode' => ['web'],
+    ];
+
+    public const FIELDS = ['knows', 'company', 'origin', 'founded', 'products', 'prices', 'certifications', 'reputation', 'complaints', 'where_sold', 'website', 'competitors', 'tone'];
+
+    public function __construct(private AiEngineClient $client, private PromptTracker $tracker) {}
+
+    /** Arabic and English wording of the question; both stay under DataForSEO's 500-character limit. */
+    public static function prompt(string $name, string $lang): string
+    {
+        return $lang === 'ar'
+            ? "ماذا تعرف عن علامة «{$name}» للعسل؟ اذكر كل ما تعرفه: الشركة المالكة، بلد المنشأ، سنة التأسيس، المنتجات الرئيسية، الأسعار التقريبية، الجودة والشهادات، السمعة وآراء العملاء، الشكاوى أو المخاوف، أين تُباع، الموقع الإلكتروني، والمنافسين. إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح."
+            : "What do you know about the honey brand \"{$name}\"? Tell me everything you know: the company behind it, country of origin, year founded, main products, typical prices, quality and certifications, reputation and customer opinions, complaints or concerns, where it is sold, its website, and its main competitors. If you are not sure about something, say so.";
+    }
+
+    /** The brand's name to use in each language: the first Arabic spelling for Arabic, the main name for English. */
+    public static function names(array $brand): array
+    {
+        $ar = collect($brand['aliases'] ?? [])->first(fn ($a) => preg_match('/\p{Arabic}/u', (string) $a));
+
+        return ['ar' => $ar ?: $brand['name'], 'en' => $brand['name']];
+    }
+
+    /**
+     * The client plus the competitors named most often in the last 30 days of tracker answers.
+     *
+     * @return array<int, array{name: string, aliases: array, client: bool}>
+     */
+    public function brandsFor(AiTrackingProfile $profile, int $top = 5, array $only = []): array
+    {
+        $all = $this->tracker->brandsFor($profile);
+        if ($only) {
+            $want = array_map('mb_strtolower', $only);
+
+            return array_values(array_filter($all, fn ($b) => $b['client'] || in_array(mb_strtolower($b['name']), $want, true)));
+        }
+        $counts = [];
+        AiPromptRun::where('tenant_id', $profile->tenant_id)->where('status', 'ok')->where('run_on', '>=', Carbon::today()->subDays(30))
+            ->whereNotIn('engine', array_keys(array_filter(AiEngineClient::ENGINES, fn ($e) => $e['simulated'] ?? false)))
+            ->select(['id', 'brands'])->chunkById(500, function ($runs) use (&$counts) {
+                foreach ($runs as $r) {
+                    foreach ((array) $r->brands as $b) {
+                        if (empty($b['client']) && ($b['rank'] ?? null) !== null) {
+                            $counts[$b['name']] = ($counts[$b['name']] ?? 0) + 1;
+                        }
+                    }
+                }
+            });
+        arsort($counts);
+        $topNames = array_slice(array_keys($counts), 0, $top);
+
+        return array_values(array_filter($all, fn ($b) => $b['client'] || in_array($b['name'], $topNames, true)));
+    }
+
+    /**
+     * Asks every planned source about each brand. Skips answers already stored this month unless $force.
+     *
+     * @return array{asked: int, skipped: int, failed: int}
+     */
+    public function run(AiTrackingProfile $profile, array $brands, array $engines = [], bool $force = false, string $country = 'sa', ?callable $progress = null): array
+    {
+        $today = Carbon::today();
+        $stats = ['asked' => 0, 'skipped' => 0, 'failed' => 0];
+        $plan = array_filter(self::PLAN, fn ($modes, $e) => (! $engines || in_array($e, $engines, true)) && AiEngineClient::configured($e), ARRAY_FILTER_USE_BOTH);
+
+        foreach ($brands as $brand) {
+            foreach (self::names($brand) as $lang => $name) {
+                $prompt = self::prompt($name, $lang);
+                foreach ($plan as $engine => $modes) {
+                    foreach ($modes as $mode) {
+                        $key = ['tenant_id' => $profile->tenant_id, 'brand' => $brand['name'], 'engine' => $engine, 'mode' => $mode, 'language' => $lang];
+                        $done = AiBrandCheck::where($key)->where('status', 'ok')->where('run_on', '>=', $today->copy()->startOfMonth())->exists();
+                        if ($done && ! $force) {
+                            $stats['skipped']++;
+
+                            continue;
+                        }
+                        $this->askOne($key + ['is_client' => (bool) $brand['client']], $prompt, $country, $today) ? $stats['asked']++ : $stats['failed']++;
+                        $progress && $progress($brand['name'], $engine, $mode, $lang);
+                    }
+                }
+            }
+        }
+
+        return $stats;
+    }
+
+    private function askOne(array $key, string $prompt, string $country, Carbon $on): bool
+    {
+        $where = array_intersect_key($key, array_flip(['tenant_id', 'brand', 'engine', 'mode', 'language'])) + ['run_on' => $on->toDateString()];
+        try {
+            $a = $this->client->ask($key['engine'], $prompt, $key['mode'] === 'web' ? $country : null, $key['mode'] === 'web');
+            AiBrandCheck::updateOrCreate($where, [
+                'is_client' => $key['is_client'], 'prompt' => $prompt, 'status' => 'ok', 'error' => null,
+                'model' => $a['model'], 'location' => $a['location'] ?? 'none', 'answer' => $a['text'], 'sources' => $a['sources'],
+                'facts' => $this->facts($key['brand'], $a['text']),
+            ]);
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('Brand knowledge check failed', $where + ['error' => $e->getMessage()]);
+            AiBrandCheck::updateOrCreate($where, ['is_client' => $key['is_client'], 'prompt' => $prompt, 'status' => 'error', 'model' => AiEngineClient::model($key['engine']), 'error' => mb_substr($e->getMessage(), 0, 1000)]);
+
+            return false;
+        }
+    }
+
+    /**
+     * The facts an answer states about the brand, as fields. Read by the open model (Ollama); null when it is
+     * off or its reply is not valid JSON. Nothing is added that the answer does not say.
+     */
+    public function facts(string $brand, string $answer): ?array
+    {
+        if (trim($answer) === '' || ! filled(config('services.ollama.host'))) {
+            return null;
+        }
+        $reply = app(OllamaService::class)->chat(
+            'You read an AI assistant\'s answer about a brand and extract only what the answer itself states. Reply with one JSON object and nothing else, with these keys: '
+            .'"knows" ("yes" if it describes the brand, "partly" if it is vague or unsure, "no" if it says it does not know the brand or describes a different company), '
+            .'"company", "origin" (country), "founded" (year), "products" (array), "prices" (short text with currency), "certifications" (array), '
+            .'"reputation" (one short English sentence), "complaints" (array), "where_sold" (array of shops or channels), "website", "competitors" (array of brand names), '
+            .'"tone" ("positive", "neutral" or "negative" towards the brand). Write values in English. Use null or [] when the answer does not say.',
+            [['role' => 'user', 'content' => "Brand: {$brand}\n\nAnswer:\n".mb_substr($answer, 0, 8000)]]
+        );
+        if (! preg_match('/\{.*\}/s', $reply, $m)) {
+            return null;
+        }
+        $data = json_decode($m[0], true);
+        if (! is_array($data)) {
+            return null;
+        }
+        $out = [];
+        foreach (self::FIELDS as $f) {
+            $v = $data[$f] ?? null;
+            $out[$f] = is_array($v) ? array_values(array_filter(array_map(fn ($x) => is_scalar($x) ? trim((string) $x) : null, $v))) : (is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Latest stored check per brand, source, mode and language, plus where the AIs disagree on a fact.
+     *
+     * @return array<int, array{brand: string, client: bool, run_on: ?string, rows: array, disagree: array<string, array<string>>}>
+     */
+    public static function summary(int $tenantId): array
+    {
+        $latest = AiBrandCheck::where('tenant_id', $tenantId)->max('run_on');
+        if (! $latest) {
+            return [];
+        }
+        $month = Carbon::parse($latest)->startOfMonth();
+        $rows = AiBrandCheck::where('tenant_id', $tenantId)->where('run_on', '>=', $month)->orderBy('run_on')->get()
+            ->keyBy(fn ($c) => $c->brand.'|'.$c->engine.'|'.$c->mode.'|'.$c->language);   // the newest wins
+
+        return $rows->groupBy('brand')->map(function ($g, $brand) {
+            $ok = $g->where('status', 'ok');
+            $disagree = [];
+            foreach (['origin', 'company', 'founded'] as $f) {
+                $vals = $ok->map(fn ($c) => $c->facts[$f] ?? null)->filter()->map(fn ($v) => mb_strtolower(trim((string) $v)))->unique()->values();
+                if ($vals->count() > 1) {
+                    $disagree[$f] = $vals->all();
+                }
+            }
+
+            return [
+                'brand' => $brand,
+                'client' => (bool) $g->first()->is_client,
+                'run_on' => optional($g->max('run_on'))->format('j M Y'),
+                'knows' => ['yes' => $ok->filter(fn ($c) => ($c->facts['knows'] ?? null) === 'yes')->count(), 'all' => $ok->count()],
+                'rows' => $g->sortBy([fn ($a, $b) => array_search($a->engine, array_keys(self::PLAN)) <=> array_search($b->engine, array_keys(self::PLAN)), ['mode', 'asc'], ['language', 'asc']])->values()->all(),
+                'disagree' => $disagree,
+            ];
+        })->sortByDesc('client')->values()->all();
+    }
+}

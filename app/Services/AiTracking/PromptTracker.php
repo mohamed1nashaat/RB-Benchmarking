@@ -133,6 +133,7 @@ class PromptTracker
             AiPromptRun::updateOrCreate($key, [
                 'tenant_id' => $prompt->tenant_id,
                 'model' => $answer['model'],
+                'location' => $answer['location'] ?? 'none',   // null = asked before locations were stored
                 'status' => 'ok',
                 'answer' => $answer['text'],
                 'brand_mentioned' => $a['mentioned'],

@@ -60,7 +60,7 @@
                 <tbody>
                 @foreach($at['prompts'] as $p)
                     <tr wire:key="aitp-{{ $p->id }}" style="{{ $p->active ? '' : 'opacity:.5' }}">
-                        <td class="wrap"><span dir="auto">{{ $p->prompt }}</span><br><span class="air-tag" dir="auto">{{ $p->topic ? $p->topic.' · ' : '' }}{{ $p->source === 'semrush' ? 'from Semrush' : 'added manually' }}{{ $p->active ? '' : ' · paused' }}</span></td>
+                        <td class="wrap"><span dir="auto">{{ $p->prompt }}</span><br><span class="air-tag" dir="auto">{{ $p->topic ? $p->topic.' · ' : '' }}{{ $p->source === 'semrush' ? 'from Semrush' : (str_starts_with((string) $p->source, 'discovery') ? 'picked from real search and AI data' : 'added manually') }}{{ $p->active ? '' : ' · paused' }}</span></td>
                         <td>{{ $p->country ? strtoupper($p->country) : '—' }}</td>
                         <td>{{ $p->volume ? number_format($p->volume) : '—' }}</td>
                         <td style="white-space:nowrap;text-align:right">
@@ -75,5 +75,70 @@
     @else
         <div class="air-empty">No prompts yet. Add your own above or copy them from the latest Semrush prompts export.</div>
     @endif
+</div>
+
+{{-- Location check: did each AI really answer from the country the question was asked from? --}}
+@php $pc = fn ($v) => $v === null ? '—' : round($v * 100).'%'; @endphp
+<div class="card p-5 mt-4" data-testid="ai-location-check">
+    <h3 class="text-base font-semibold tracking-tight text-white">Location check</h3>
+    <p class="text-xs text-gray-500 mt-1 leading-relaxed max-w-3xl">Questions are asked from Saudi Arabia. "Country carried" is the share of answers whose request actually carried that country (stored per answer from 23 Nov 2026). The other columns are evidence in the answers themselves over the last 30 days: links to Saudi (.sa) sites, prices in riyals, and Saudi cities or shops named. A source with the country set but few local signs is answering mostly from general knowledge.</p>
+    @if($at['location'])
+        <div style="overflow:auto;margin-top:12px;border:1px solid var(--ai-border);border-radius:8px">
+            <table class="data-table">
+                <thead><tr><th>Source</th><th>How the country is set</th><th>Answers</th><th>Country carried</th><th>Cites .sa sites</th><th>Prices in riyals</th><th>Saudi places, shops</th></tr></thead>
+                <tbody>
+                @foreach($at['location'] as $l)
+                    <tr><td>{{ $l['label'] }}</td><td class="wrap" style="max-width:320px">{{ $l['method'] }}</td><td>{{ number_format($l['answers']) }}</td><td>{{ $pc($l['set']) }}</td><td>{{ $pc($l['sites']) }}</td><td>{{ $pc($l['money']) }}</td><td>{{ $pc($l['places']) }}</td></tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    @else
+        <div class="air-empty">No answers from Saudi Arabia in the last 30 days.</div>
+    @endif
+</div>
+
+{{-- Brand knowledge check: what each AI says when asked about a brand directly --}}
+<div class="card p-5 mt-4" data-testid="ai-brand-check">
+    <h3 class="text-base font-semibold tracking-tight text-white">Brand knowledge check</h3>
+    <p class="text-xs text-gray-500 mt-1 leading-relaxed max-w-3xl">On the 1st of each month every AI is asked "what do you know about this honey brand?" for the client and the 5 competitors AIs name most, in Arabic and English. ChatGPT, Gemini and Claude answer twice: from memory (web search off, only what they learned in training) and with web search. Perplexity and Google AI Mode always search. The facts in each answer are read into fields by the open model; compare them with the brand's real facts. Fields where the AIs disagree are flagged.</p>
+    @forelse($at['brandChecks'] as $bc)
+        <details @if($bc['client']) open @endif style="margin-top:14px;border:1px solid var(--ai-border);border-radius:8px;padding:10px 12px">
+            <summary style="cursor:pointer;font-size:14px;color:var(--ai-text)"><strong>{{ $bc['brand'] }}</strong>@if($bc['client']) <span class="air-tag">client</span>@endif
+                <span style="font-size:12px;color:var(--ai-muted)"> · {{ $bc['knows']['yes'] }} of {{ $bc['knows']['all'] }} answers clearly know the brand · {{ $bc['run_on'] }}</span>
+                @foreach($bc['disagree'] as $f => $vals)<span style="font-size:12px;color:var(--air-warn, #EAB308)"> · AIs disagree on {{ $f }}: {{ implode(' / ', array_slice($vals, 0, 4)) }}</span>@endforeach
+            </summary>
+            <div style="overflow:auto;margin-top:10px">
+                <table class="data-table">
+                    <thead><tr><th>AI</th><th>Mode</th><th>Lang</th><th>Knows</th><th>Company</th><th>Origin</th><th>Founded</th><th>Products</th><th>Reputation</th><th>Concerns</th><th>Tone</th><th>Answer</th></tr></thead>
+                    <tbody>
+                    @foreach($bc['rows'] as $r)
+                        @php $f = $r->facts ?? []; $list = fn ($k) => implode(', ', array_slice((array) ($f[$k] ?? []), 0, 4)) ?: '—'; @endphp
+                        <tr wire:key="abc-{{ $r->id }}">
+                            <td>{{ \App\Services\AiTracking\AiEngineClient::label($r->engine) }}</td>
+                            <td>{{ $r->mode === 'memory' ? 'Memory' : 'Web'.($r->location && $r->location !== 'none' ? ' · '.strtoupper($r->location) : '') }}</td>
+                            <td>{{ strtoupper($r->language) }}</td>
+                            @if($r->status !== 'ok')
+                                <td colspan="9" class="wrap" style="color:var(--ai-muted)">Failed: {{ \Illuminate\Support\Str::limit($r->error, 140) }}</td>
+                            @else
+                                <td>{{ $f['knows'] ?? '—' }}</td>
+                                <td class="wrap">{{ $f['company'] ?? '—' }}</td>
+                                <td>{{ $f['origin'] ?? '—' }}</td>
+                                <td>{{ $f['founded'] ?? '—' }}</td>
+                                <td class="wrap" style="max-width:220px">{{ $list('products') }}</td>
+                                <td class="wrap" style="max-width:260px">{{ $f['reputation'] ?? '—' }}</td>
+                                <td class="wrap" style="max-width:220px">{{ $list('complaints') }}</td>
+                                <td>{{ $f['tone'] ?? '—' }}</td>
+                                <td><details><summary style="cursor:pointer;font-size:12px">Read ({{ count($r->sources ?? []) }} links)</summary><div class="wrap" dir="auto" style="white-space:pre-wrap;max-width:520px;max-height:280px;overflow:auto;font-size:12px;margin-top:6px">{{ $r->answer }}</div></details></td>
+                            @endif
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    @empty
+        <div class="air-empty" style="margin-top:12px">No brand checks yet. They run on the 1st of each month, or now with <code>php artisan ai:brand-check</code>.</div>
+    @endforelse
 </div>
 @endif
