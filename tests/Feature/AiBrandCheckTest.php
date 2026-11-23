@@ -125,15 +125,16 @@ class AiBrandCheckTest extends TestCase
 
         $t = Tenant::factory()->create(['name' => 'Al Shifa']);
         $profile = AiTrackingProfile::create(['tenant_id' => $t->id, 'domain' => 'alshifahoney.com', 'aliases' => ['عسل الشفاء'], 'engines' => ['chatgpt']]);
-        Competitor::create(['tenant_id' => $t->id, 'name' => 'Rashof', 'aliases' => ['رشوف']]);
-        Competitor::create(['tenant_id' => $t->id, 'name' => 'Quiet']);
+        Competitor::create(['tenant_id' => $t->id, 'name' => 'Rashof', 'aliases' => ['رشوف'], 'sort_order' => 0]);
+        Competitor::create(['tenant_id' => $t->id, 'name' => 'Quiet', 'sort_order' => 1]);
         $p = AiTrackedPrompt::create(['tenant_id' => $t->id, 'prompt' => 'best honey', 'prompt_hash' => AiTrackedPrompt::hashOf('best honey'), 'country' => 'sa']);
         AiPromptRun::create(['tenant_id' => $t->id, 'ai_tracked_prompt_id' => $p->id, 'engine' => 'chatgpt', 'model' => 'x', 'run_on' => now()->toDateString(), 'status' => 'ok',
             'brands' => [['name' => 'Al Shifa', 'client' => true, 'rank' => 2], ['name' => 'Rashof', 'client' => false, 'rank' => 1], ['name' => 'Quiet', 'client' => false, 'rank' => null]]]);
 
         $check = app(BrandKnowledgeCheck::class);
         $brands = $check->brandsFor($profile, 1);
-        $this->assertSame(['Al Shifa', 'Rashof'], array_column($brands, 'name'));   // Quiet was never named
+        $this->assertSame(['Al Shifa', 'Rashof'], array_column($brands, 'name'));   // the first competitor in the tab order
+        $this->assertSame(['Al Shifa', 'Quiet'], array_column($check->brandsFor($profile, 5, ['quiet']), 'name'));
         $this->assertSame(['ar' => 'عسل الشفاء', 'en' => 'Al Shifa'], BrandKnowledgeCheck::names($brands[0]));
 
         // ChatGPT and Gemini twice (memory, web), Perplexity once; Claude and AI Mode have no key here. Two languages, two brands.

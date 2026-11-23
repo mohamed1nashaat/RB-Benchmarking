@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class CheckAiBrandKnowledge extends Command
 {
-    protected $signature = 'ai:brand-check {--tenant=* : Only these client IDs} {--brand=* : Only these competitor names (the client is always checked)} {--top=5 : Competitors to check, the ones AIs named most in the last 30 days} {--engine=* : chatgpt, gemini, claude, perplexity or google_ai_mode} {--force : Ask again even if already checked this month}';
+    protected $signature = 'ai:brand-check {--tenant=* : Only these client IDs} {--brand=* : Only these competitor names (the client is always checked)} {--top=5 : Competitors to check: the first ones in the Competitors tab order} {--engine=* : chatgpt, gemini, claude, perplexity or google_ai_mode} {--force : Ask again even if already checked this month}';
 
     protected $description = 'Ask each AI what it knows about the client and its main competitors, from memory and with web search, in Arabic and English';
 
