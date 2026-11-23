@@ -183,8 +183,11 @@ class BrandKnowledgeCheck
         return $rows->groupBy('brand')->map(function ($g, $brand) {
             $ok = $g->where('status', 'ok');
             $disagree = [];
-            foreach (['origin', 'company', 'founded'] as $f) {
-                $vals = $ok->map(fn ($c) => $c->facts[$f] ?? null)->filter()->map(fn ($v) => mb_strtolower(trim((string) $v)))->unique()->values();
+            // Origin and founding year only: company names differ in spelling and legal suffixes, not in fact.
+            foreach (['origin', 'founded'] as $f) {
+                $vals = $ok->map(fn ($c) => $c->facts[$f] ?? null)->filter()
+                    ->map(fn ($v) => $f === 'founded' ? (preg_match('/\b(1[89]\d\d|20\d\d)\b/', (string) $v, $y) ? $y[1] : null) : mb_strtolower(trim((string) $v)))
+                    ->filter()->unique()->values();
                 if ($vals->count() > 1) {
                     $disagree[$f] = $vals->all();
                 }
