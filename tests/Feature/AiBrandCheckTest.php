@@ -1,0 +1,147 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AiBrandCheck;
+use App\Models\AiPromptRun;
+use App\Models\AiTrackedPrompt;
+use App\Models\AiTrackingProfile;
+use App\Models\Competitor;
+use App\Models\Tenant;
+use App\Services\AiTracking\AiEngineClient;
+use App\Services\AiTracking\BrandKnowledgeCheck;
+use App\Services\AiTracking\LocationCheck;
+use App\Services\OllamaService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class AiBrandCheckTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'services.ai_tracking.openai' => ['key' => 'test-openai', 'model' => 'gpt-test'],
+            'services.ai_tracking.gemini' => ['key' => 'test-gemini', 'model' => 'gemini-test'],
+            'services.ai_tracking.perplexity' => ['key' => 'test-pplx', 'model' => 'sonar'],
+            'services.ai_tracking.claude' => ['key' => null, 'model' => 'claude-test'],
+            'services.ai_tracking.sentiment' => 'off',
+            'services.ai_tracking.via' => 'direct',
+            'services.ai_tracking.dataforseo' => ['login' => null, 'password' => null],
+            'services.ollama.host' => 'https://ollama.com',
+        ]);
+    }
+
+    private function fakeEngines(): void
+    {
+        Http::fake([
+            'api.openai.com/*' => Http::response(['model' => 'gpt-test', 'output' => [
+                ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => 'Al Shifa is a Saudi honey brand.', 'annotations' => []]]],
+            ]]),
+            'generativelanguage.googleapis.com/*' => Http::response(['modelVersion' => 'gemini-test', 'candidates' => [['content' => ['parts' => [['text' => 'عسل الشفاء من اليمن.']]]]]]),
+            'api.perplexity.ai/*' => Http::response(['model' => 'sonar', 'choices' => [['message' => ['content' => 'Al Shifa honey, sold at Nahdi.']]], 'citations' => ['https://alshifahoney.com/']]),
+        ]);
+    }
+
+    public function test_memory_mode_turns_web_search_off_and_records_no_location(): void
+    {
+        $this->fakeEngines();
+        $client = new AiEngineClient;
+
+        $mem = $client->ask('chatgpt', 'about Al Shifa', 'sa', false);
+        $this->assertNull($mem['location']);
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'openai') && ! isset($r['tools']));
+
+        $web = $client->ask('chatgpt', 'about Al Shifa', 'SA');
+        $this->assertSame('sa', $web['location']);
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'openai') && ($r['tools'][0]['user_location']['country'] ?? null) === 'SA');
+
+        $client->ask('gemini', 'about Al Shifa', 'sa', false);
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'generativelanguage') && ! isset($r['tools']));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $client->ask('perplexity', 'about Al Shifa', 'sa', false);
+    }
+
+    public function test_dataforseo_memory_mode_sends_no_search_and_no_country(): void
+    {
+        config(['services.ai_tracking.dataforseo' => ['login' => 'l', 'password' => 'p'], 'services.ai_tracking.via' => 'dataforseo']);
+        Http::fake(['api.dataforseo.com/v3/ai_optimization/claude/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [['model_name' => 'claude-test', 'items' => [
+            ['type' => 'message', 'sections' => [['type' => 'text', 'text' => 'I do not know this brand.']]],
+        ]]]]]])]);
+        $client = new AiEngineClient;
+
+        $this->assertNull($client->ask('claude', 'about Al Shifa', 'sa', false)['location']);
+        Http::assertSent(fn ($r) => $r[0]['web_search'] === false && ! isset($r[0]['web_search_country_iso_code']));
+        $this->assertSame('sa', $client->ask('claude', 'about Al Shifa', 'sa')['location']);
+        Http::assertSent(fn ($r) => $r[0]['web_search'] === true && $r[0]['web_search_country_iso_code'] === 'SA');
+    }
+
+    public function test_brand_check_asks_each_source_and_mode_reads_facts_and_flags_disagreement(): void
+    {
+        $this->fakeEngines();
+        $ollama = \Mockery::mock(OllamaService::class);
+        $ollama->shouldReceive('chat')->andReturnUsing(function ($system, $messages) {
+            $origin = str_contains($messages[0]['content'], 'اليمن') ? 'Yemen' : 'Saudi Arabia';
+
+            return 'Here you go: {"knows":"yes","origin":"'.$origin.'","products":["Sidr honey"],"complaints":[],"tone":"positive","extra":"x"}';
+        });
+        $this->app->instance(OllamaService::class, $ollama);
+
+        $t = Tenant::factory()->create(['name' => 'Al Shifa']);
+        $profile = AiTrackingProfile::create(['tenant_id' => $t->id, 'domain' => 'alshifahoney.com', 'aliases' => ['عسل الشفاء'], 'engines' => ['chatgpt']]);
+        Competitor::create(['tenant_id' => $t->id, 'name' => 'Rashof', 'aliases' => ['رشوف']]);
+        Competitor::create(['tenant_id' => $t->id, 'name' => 'Quiet']);
+        $p = AiTrackedPrompt::create(['tenant_id' => $t->id, 'prompt' => 'best honey', 'prompt_hash' => AiTrackedPrompt::hashOf('best honey'), 'country' => 'sa']);
+        AiPromptRun::create(['tenant_id' => $t->id, 'ai_tracked_prompt_id' => $p->id, 'engine' => 'chatgpt', 'model' => 'x', 'run_on' => now()->toDateString(), 'status' => 'ok',
+            'brands' => [['name' => 'Al Shifa', 'client' => true, 'rank' => 2], ['name' => 'Rashof', 'client' => false, 'rank' => 1], ['name' => 'Quiet', 'client' => false, 'rank' => null]]]);
+
+        $check = app(BrandKnowledgeCheck::class);
+        $brands = $check->brandsFor($profile, 1);
+        $this->assertSame(['Al Shifa', 'Rashof'], array_column($brands, 'name'));   // Quiet was never named
+        $this->assertSame(['ar' => 'عسل الشفاء', 'en' => 'Al Shifa'], BrandKnowledgeCheck::names($brands[0]));
+
+        // ChatGPT and Gemini twice (memory, web), Perplexity once; Claude and AI Mode have no key here. Two languages, two brands.
+        $this->assertSame(['asked' => 20, 'skipped' => 0, 'failed' => 0], $check->run($profile, $brands));
+        $this->assertSame(['asked' => 0, 'skipped' => 20, 'failed' => 0], $check->run($profile, $brands));
+
+        $row = AiBrandCheck::where(['brand' => 'Al Shifa', 'engine' => 'chatgpt', 'mode' => 'web', 'language' => 'en'])->first();
+        $this->assertSame('sa', $row->location);
+        $this->assertSame('Saudi Arabia', $row->facts['origin']);
+        $this->assertSame(['Sidr honey'], $row->facts['products']);
+        $this->assertNull($row->facts['company']);
+        $this->assertArrayNotHasKey('extra', $row->facts);
+        $this->assertSame('none', AiBrandCheck::where(['brand' => 'Al Shifa', 'engine' => 'chatgpt', 'mode' => 'memory', 'language' => 'en'])->value('location'));
+        $this->assertStringContainsString('«عسل الشفاء»', AiBrandCheck::where(['brand' => 'Al Shifa', 'language' => 'ar'])->value('prompt'));
+        $this->assertLessThanOrEqual(500, mb_strlen(BrandKnowledgeCheck::prompt('عسل الشفاء', 'ar')));
+
+        $sum = BrandKnowledgeCheck::summary($t->id);
+        $this->assertSame('Al Shifa', $sum[0]['brand']);
+        $this->assertTrue($sum[0]['client']);
+        $this->assertSame(['saudi arabia', 'yemen'], $sum[0]['disagree']['origin']);   // Gemini's answer says Yemen
+        $this->assertSame(10, $sum[0]['knows']['all']);
+    }
+
+    public function test_location_check_counts_country_carried_and_local_signs(): void
+    {
+        $t = Tenant::factory()->create();
+        $p = AiTrackedPrompt::create(['tenant_id' => $t->id, 'prompt' => 'best honey', 'prompt_hash' => AiTrackedPrompt::hashOf('best honey'), 'country' => 'sa']);
+        $mk = fn ($engine, $location, $answer, $domains, $day) => AiPromptRun::create(['tenant_id' => $t->id, 'ai_tracked_prompt_id' => $p->id, 'engine' => $engine, 'location' => $location,
+            'model' => 'x', 'run_on' => now()->subDays($day)->toDateString(), 'status' => 'ok', 'answer' => $answer, 'sources' => array_map(fn ($d) => ['domain' => $d], $domains)]);
+        $mk('perplexity', 'sa', 'Buy it at Nahdi for 80 SAR.', ['nahdionline.sa'], 0);
+        $mk('perplexity', null, 'Honey is sweet.', ['example.com'], 1);   // stored before locations were recorded
+        $mk('gemini', 'none', 'Honey from New Zealand.', ['example.com'], 0);
+
+        $rows = collect(LocationCheck::forTenant($t->id))->keyBy('engine');
+        $this->assertSame(2, $rows['perplexity']['answers']);
+        $this->assertEquals(1.0, $rows['perplexity']['set']);       // only the answer with a stored location counts
+        $this->assertEquals(0.5, $rows['perplexity']['sites']);
+        $this->assertEquals(0.5, $rows['perplexity']['money']);
+        $this->assertEquals(0.5, $rows['perplexity']['places']);
+        $this->assertEquals(0.0, $rows['gemini']['set']);
+        $this->assertSame('Cannot take a country', AiEngineClient::locationMethod('gemini'));   // direct Gemini API has no location setting
+    }
+}

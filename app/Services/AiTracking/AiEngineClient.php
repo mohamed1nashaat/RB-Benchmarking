@@ -80,22 +80,54 @@ class AiEngineClient
         return (string) config('services.ai_tracking.'.self::ENGINES[$engine]['config'].'.model');
     }
 
-    /** @return array{text: string, sources: array<int, array{url: string, domain: string, title: ?string}>, model: string} */
-    public function ask(string $engine, string $prompt, ?string $country = null): array
+    /** Assistants that can answer with web search off, i.e. from what they learned in training alone. */
+    public const MEMORY_ENGINES = ['chatgpt', 'gemini', 'claude'];
+
+    /** How each source takes the asking country, for the location check. */
+    public static function locationMethod(string $engine): string
+    {
+        if (isset(self::ENGINES[$engine]['serp'])) {
+            return 'Google results page loaded from that country (DataForSEO location)';
+        }
+        if ($engine === 'ollama') {
+            return 'Told in the instructions only; its web search has no country';
+        }
+        if (self::viaDataForSeo($engine)) {
+            return (self::ENGINES[$engine]['dataforseo_country'] ?? true)
+                ? 'Web search country set on the request (DataForSEO); dropped when the AI refuses that country'
+                : 'Cannot take a country: DataForSEO\'s Gemini has no location setting';
+        }
+
+        return match ($engine) {
+            'chatgpt' => 'Approximate user location on OpenAI web search',
+            'perplexity' => 'User location on Perplexity web search',
+            default => 'Cannot take a country',
+        };
+    }
+
+    /**
+     * @param  bool  $web  false = answer from training only (MEMORY_ENGINES); the others always search.
+     * @return array{text: string, sources: array<int, array{url: string, domain: string, title: ?string}>, model: string, location: ?string}
+     */
+    public function ask(string $engine, string $prompt, ?string $country = null, bool $web = true): array
     {
         if (! self::configured($engine)) {
             throw new \RuntimeException(self::label($engine).' has no API key.');
         }
+        if (! $web && ! in_array($engine, self::MEMORY_ENGINES, true)) {
+            throw new \InvalidArgumentException(self::label($engine).' always searches the web.');
+        }
+        $country = $country && strlen($country) === 2 ? strtolower($country) : null;
 
         if (self::viaDataForSeo($engine)) {
             return isset(self::ENGINES[$engine]['serp'])
                 ? $this->googleAiAnswer($engine, $prompt, $country)
-                : $this->dataForSeoLlm($engine, $prompt, $country);
+                : $this->dataForSeoLlm($engine, $prompt, $country, $web);
         }
 
         return match ($engine) {
-            'chatgpt' => $this->openai($prompt, $country),
-            'gemini' => $this->gemini($prompt),
+            'chatgpt' => $this->openai($prompt, $country, $web),
+            'gemini' => $this->gemini($prompt, $web),
             'perplexity' => $this->perplexity($prompt, $country),
             'ollama' => $this->ollama($prompt, $country),
         };
@@ -107,15 +139,16 @@ class AiEngineClient
             ->retry(2, 2000, fn ($e) => $e instanceof RequestException ? in_array($e->response->status(), [429, 500, 502, 503, 504], true) : true, throw: false);
     }
 
-    private function openai(string $prompt, ?string $country): array
+    private function openai(string $prompt, ?string $country, bool $web = true): array
     {
         $tool = ['type' => 'web_search'];
-        if ($country && strlen($country) === 2) {
+        if ($country) {
             $tool['user_location'] = ['type' => 'approximate', 'country' => strtoupper($country)];
         }
         $model = self::model('chatgpt');
+        $body = ['model' => $model, 'input' => $prompt] + ($web ? ['tools' => [$tool]] : []);
         $r = $this->http()->withToken(config('services.ai_tracking.openai.key'))
-            ->post('https://api.openai.com/v1/responses', ['model' => $model, 'input' => $prompt, 'tools' => [$tool]])
+            ->post('https://api.openai.com/v1/responses', $body)
             ->throw()->json();
 
         $text = '';
@@ -137,17 +170,16 @@ class AiEngineClient
             }
         }
 
-        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $r['model'] ?? $model];
+        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $r['model'] ?? $model, 'location' => $web ? $country : null];
     }
 
-    private function gemini(string $prompt): array
+    private function gemini(string $prompt, bool $web = true): array
     {
         $model = self::model('gemini');
         $r = $this->http()->withHeaders(['x-goog-api-key' => config('services.ai_tracking.gemini.key')])
             ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent", [
                 'contents' => [['parts' => [['text' => $prompt]]]],
-                'tools' => [['google_search' => (object) []]],
-            ])->throw()->json();
+            ] + ($web ? ['tools' => [['google_search' => (object) []]]] : []))->throw()->json();
 
         $cand = $r['candidates'][0] ?? [];
         $text = collect($cand['content']['parts'] ?? [])->pluck('text')->filter()->implode("\n");
@@ -163,14 +195,14 @@ class AiEngineClient
             $sources[] = self::source($web['uri'], $title, $domain);
         }
 
-        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $r['modelVersion'] ?? $model];
+        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $r['modelVersion'] ?? $model, 'location' => null];
     }
 
     private function perplexity(string $prompt, ?string $country): array
     {
         $model = self::model('perplexity');
         $body = ['model' => $model, 'messages' => [['role' => 'user', 'content' => $prompt]]];
-        if ($country && strlen($country) === 2) {
+        if ($country) {
             $body['web_search_options'] = ['user_location' => ['country' => strtoupper($country)]];
         }
         $r = $this->http()->withToken(config('services.ai_tracking.perplexity.key'))
@@ -189,7 +221,7 @@ class AiEngineClient
             }
         }
 
-        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $r['model'] ?? $model];
+        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $r['model'] ?? $model, 'location' => $country];
     }
 
     /**
@@ -229,7 +261,7 @@ class AiEngineClient
             }
         }
 
-        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $r['model'] ?? $model];
+        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $r['model'] ?? $model, 'location' => null];
     }
 
     /**
@@ -240,15 +272,16 @@ class AiEngineClient
     private function googleAiAnswer(string $engine, string $prompt, ?string $country): array
     {
         $type = self::ENGINES[$engine]['serp'];
-        $task = ['keyword' => mb_substr($prompt, 0, 700), 'language_code' => preg_match('/\p{Arabic}/u', $prompt) ? 'ar' : 'en', 'device' => 'desktop']
-            + self::location($country);
+        $loc = self::location($country);
+        $task = ['keyword' => mb_substr($prompt, 0, 700), 'language_code' => preg_match('/\p{Arabic}/u', $prompt) ? 'ar' : 'en', 'device' => 'desktop'] + $loc;
+        $applied = ($loc['location_code'] ?? null) === 2840 && $country !== 'us' ? 'us' : ($country ?? 'us');
         if ($type === 'organic') {
             $task += ['load_async_ai_overview' => true, 'depth' => 10];
         }
         $res = $this->dataForSeo("serp/google/{$type}/live/advanced", $task);
         $ai = collect($res['items'] ?? [])->firstWhere('type', 'ai_overview');
         if (! $ai) {
-            return ['text' => '', 'sources' => [], 'model' => self::model($engine)];
+            return ['text' => '', 'sources' => [], 'model' => self::model($engine), 'location' => $applied];
         }
 
         $text = (string) ($ai['markdown'] ?? '');
@@ -275,16 +308,16 @@ class AiEngineClient
             $sources[] = self::source($ref['url'], $ref['title'] ?? $ref['source'] ?? null, $domain);
         }
 
-        return ['text' => $text, 'sources' => self::unique($sources), 'model' => self::model($engine)];
+        return ['text' => $text, 'sources' => self::unique($sources), 'model' => self::model($engine), 'location' => $applied];
     }
 
     /** An assistant's answer with web search on, through DataForSEO's LLM Responses API. */
-    private function dataForSeoLlm(string $engine, string $prompt, ?string $country): array
+    private function dataForSeoLlm(string $engine, string $prompt, ?string $country, bool $web = true): array
     {
         $model = self::model($engine);
-        $task = ['user_prompt' => mb_substr($prompt, 0, 500), 'model_name' => $model, 'web_search' => true];
+        $task = ['user_prompt' => mb_substr($prompt, 0, 500), 'model_name' => $model, 'web_search' => $web];
         // DataForSEO's Gemini takes no search country.
-        if ($country && strlen($country) === 2 && (self::ENGINES[$engine]['dataforseo_country'] ?? true)) {
+        if ($web && $country && (self::ENGINES[$engine]['dataforseo_country'] ?? true)) {
             $task['web_search_country_iso_code'] = strtoupper($country);
         }
         $path = 'ai_optimization/'.self::ENGINES[$engine]['dataforseo'].'/llm_responses/live';
@@ -317,7 +350,7 @@ class AiEngineClient
             }
         }
 
-        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $res['model_name'] ?? $model];
+        return ['text' => $text, 'sources' => self::unique($sources), 'model' => $res['model_name'] ?? $model, 'location' => isset($task['web_search_country_iso_code']) ? strtolower($task['web_search_country_iso_code']) : null];
     }
 
     /** One DataForSEO live task; retried once when Google itself fails, which DataForSEO does not charge for. */
