@@ -419,7 +419,7 @@ html[data-theme="light"] .av {
           <p class="av-note">Green is positive. The grey remainder is neutral or negative.</p>
         @else
           <p class="av-big">—</p>
-          <p class="av-note">No sentiment for {{ $av['monthLabel'] }} yet. It comes from the weekly tracker's answers, and none are stored for this month.</p>
+          <p class="av-note">No sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}</p>
         @endif
       </div>
       <div class="av-mod">
@@ -508,7 +508,7 @@ html[data-theme="light"] .av {
         <div class="av-bars">{!! $bars(array_map(fn ($b) => [$b['name'].' · '.$int($b['pos']).' of '.$int($b['men']), $b['s']], $cs), fn ($v) => $pct($v, 0), ['abs' => true, 'fill' => 'ok', 'cls' => 'sent', 'me' => fn ($r) => str_starts_with($r[0], $client.' · ')]) !!}</div>
         <p class="av-note">Positive mentions out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
       @else
-        <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }} yet. It comes from the weekly tracker's answers, and none are stored for this month.</p>
+        <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}</p>
       @endif
     </div>
     <div class="av-mod">
@@ -529,7 +529,7 @@ html[data-theme="light"] .av {
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Top domains cited on non-branded topics</p><p class="av-ms">Third-party sources, share of all non-brand citations</p></div>{!! $eye('doms') !!}</div>
         @if($TR['domains'])<div class="av-bars">{!! $bars($TR['domains'], $pct) !!}</div>
-        @else<p class="av-note">No source list for {{ $av['monthLabel'] }} yet. The domains come from the weekly tracker's answers, and none are stored for this month.</p>@endif
+        @else<p class="av-note">No source list for {{ $av['monthLabel'] }}. The domains come from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see them.' : ', and none are stored yet.' }}</p>@endif
       </div>
     </div>
   </section>
