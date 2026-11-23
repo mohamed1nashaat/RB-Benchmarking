@@ -58,21 +58,43 @@
         @if($aiVisibilitySection === 'settings')
             <button type="button" wire:click="setAiVisibilitySection('overview')" class="btn-secondary">Back to report</button>
         @else
-            {{-- Period: quick ranges, "last N days" (like Shopify) or custom dates. --}}
-            <div class="ai-period" data-testid="ai-period" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;max-width:100%">
-                <div role="group" aria-label="Quick period" style="display:flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--ai-border);border-radius:8px;overflow:hidden">
-                    @foreach(\App\Livewire\Pages\ClientDashboard::AI_PRESETS as $key => $lbl)
-                        <button type="button" wire:click="setAiPeriod('{{ $key }}')" aria-pressed="{{ $aiPreset === $key ? 'true' : 'false' }}"
-                            style="padding:6px 11px;font-size:12px;white-space:nowrap;border-right:1px solid var(--ai-border);{{ $aiPreset === $key ? 'background:#EF4444;color:#fff;font-weight:600' : 'background:transparent;color:var(--ai-text)' }}">{{ $lbl }}</button>
+            {{-- Period: one field. Opens quick periods, "last N days" (like Shopify) and custom dates. --}}
+            @php
+                $periodNames = ['7d' => 'Last 7 days', '30d' => 'Last 30 days', '90d' => 'Last 3 months', '6m' => 'Last 6 months', '12m' => 'Last 12 months', 'this_month' => 'This month', 'last_month' => 'Last month'];
+                $periodName = $aiPreset === 'days' && $aiDays ? 'Last '.$aiDays.' days' : ($periodNames[$aiPreset] ?? 'Custom');
+                $periodDates = $aiFrom && $aiTo ? \App\Services\AiVisibilityPartOne::rangeLabel($aiFrom, $aiTo) : '';
+            @endphp
+            <div class="ai-period" data-testid="ai-period" x-data="{ open: false }" @keydown.escape.window="open = false" style="position:relative">
+                <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="dialog" class="input-field"
+                    style="display:inline-flex;align-items:center;gap:8px;width:auto;cursor:pointer;padding:6px 12px;white-space:nowrap">
+                    <x-heroicon-o-calendar-days class="w-4 h-4" style="opacity:.7" />
+                    <span style="font-weight:600">{{ $periodName }}</span>
+                    @if($periodDates)<span style="color:var(--ai-muted)">{{ $periodDates }}</span>@endif
+                    <x-heroicon-o-chevron-down class="w-3.5 h-3.5" style="opacity:.6" />
+                </button>
+                <style>.ai-period-pop{background:#161b22}html[data-theme="light"] .ai-period-pop{background:#fff}</style>
+                <div x-show="open" x-cloak @click.outside="open = false" role="dialog" aria-label="Choose a period" class="ai-period-pop"
+                    style="position:absolute;right:0;top:calc(100% + 6px);z-index:40;width:min(300px,calc(100vw - 32px));border:1px solid var(--ai-border);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.3);padding:8px">
+                    @foreach($periodNames as $key => $lbl)
+                        <button type="button" wire:click="setAiPeriod('{{ $key }}')" @click="open = false"
+                            style="display:flex;width:100%;justify-content:space-between;align-items:center;padding:7px 10px;border:0;cursor:pointer;border-radius:8px;font-size:13px;text-align:left;color:var(--ai-text);{{ $aiPreset === $key ? 'background:rgba(239,68,68,.14);font-weight:600' : 'background:transparent' }}">
+                            <span>{{ $lbl }}</span>@if($aiPreset === $key)<x-heroicon-o-check class="w-4 h-4" style="color:#EF4444" />@endif
+                        </button>
                     @endforeach
+                    <div style="border-top:1px solid var(--ai-border);margin:8px 0;padding-top:10px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ai-text);padding-left:10px">
+                        Last
+                        <input type="number" min="1" max="400" inputmode="numeric" wire:model.live.debounce.600ms="aiDays" value="{{ $aiDays }}" placeholder="N" aria-label="Last number of days"
+                            class="input-field" style="width:76px;padding:5px 8px;{{ $aiPreset === 'days' ? 'border-color:#EF4444' : '' }}">
+                        days
+                    </div>
+                    <div style="border-top:1px solid var(--ai-border);margin-top:8px;padding:10px 10px 4px">
+                        <span class="micro-label">Custom dates</span>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
+                            <input type="date" wire:model.live="aiFrom" value="{{ $aiFrom }}" aria-label="From" class="input-field" style="padding:5px 8px;min-width:0" max="{{ $aiTo ?: now()->toDateString() }}">
+                            <input type="date" wire:model.live="aiTo" value="{{ $aiTo }}" aria-label="To" class="input-field" style="padding:5px 8px;min-width:0" min="{{ $aiFrom }}" max="{{ now()->toDateString() }}">
+                        </div>
+                    </div>
                 </div>
-                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ai-muted)">Last
-                    <input type="number" min="1" max="400" inputmode="numeric" wire:model.live.debounce.600ms="aiDays" value="{{ $aiDays }}" placeholder="N" aria-label="Last number of days"
-                        class="input-field" style="width:72px;padding:5px 8px;{{ $aiPreset === 'days' ? 'border-color:#EF4444' : '' }}">
-                    days</label>
-                <input type="date" wire:model.live="aiFrom" value="{{ $aiFrom }}" aria-label="From" class="input-field" style="width:auto;padding:5px 8px" max="{{ $aiTo ?: now()->toDateString() }}">
-                <span style="color:var(--ai-muted)">–</span>
-                <input type="date" wire:model.live="aiTo" value="{{ $aiTo }}" aria-label="To" class="input-field" style="width:auto;padding:5px 8px" min="{{ $aiFrom }}" max="{{ now()->toDateString() }}">
             </div>
             <button type="button" wire:click="setAiVisibilitySection('settings')" class="btn-secondary">Data &amp; settings</button>
         @endif
