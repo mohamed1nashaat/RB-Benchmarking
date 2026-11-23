@@ -720,7 +720,7 @@ class GA4AnalyticsService
 
         $result = [];
         foreach ($totalRows as $month => $total) {
-            $result[$month] = ['total_sessions' => $total['sessions']];
+            $result[$month] = ['total_sessions' => $total['sessions'], 'total_key_events' => $total['key_events'], 'total_revenue' => $total['revenue']];
         }
         foreach ($aiRows as $month => $ai) {
             $result[$month] = array_merge($result[$month] ?? ['total_sessions' => 0], [
@@ -921,7 +921,7 @@ class GA4AnalyticsService
                 ->post(self::DATA_API_BASE . "/properties/{$propertyId}:runReport", [
                     'dateRanges' => [['startDate' => $startDate, 'endDate' => $endDate]],
                     'dimensions' => [['name' => 'yearMonth']],
-                    'metrics'    => [['name' => 'sessions']],
+                    'metrics'    => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
                 ]);
 
             if (!$response->successful()) return [];
@@ -930,7 +930,11 @@ class GA4AnalyticsService
             foreach ($response->json()['rows'] ?? [] as $row) {
                 $ym    = $row['dimensionValues'][0]['value'] ?? '';
                 $month = substr($ym, 0, 4) . '-' . substr($ym, 4, 2);
-                $result[$month] = ['sessions' => (int) ($row['metricValues'][0]['value'] ?? 0)];
+                $result[$month] = [
+                    'sessions'   => (int) ($row['metricValues'][0]['value'] ?? 0),
+                    'key_events' => (int) ($row['metricValues'][1]['value'] ?? 0),
+                    'revenue'    => round((float) ($row['metricValues'][2]['value'] ?? 0), 2),
+                ];
             }
             return $result;
         } catch (\Exception $e) {

@@ -42,6 +42,9 @@ class AiVisibilityPartOne
         'chatgpt' => 'ChatGPT', 'perplexity' => 'Perplexity', 'claude' => 'Claude', 'copilot' => 'Copilot',
     ];
 
+    /** Competitors shown in "Share of voice by LLM": the first ones in the Competitors tab order. */
+    public const SOV_LLM_COMPETITORS = 5;
+
     private const ASSISTANTS = ['ChatGPT', 'Gemini', 'Perplexity', 'Claude', 'Copilot', 'DeepSeek'];
 
     public static function forTenant(int $tenantId, string $clientName, ?string $month = null): array
@@ -232,8 +235,10 @@ class AiVisibilityPartOne
                 return [$t, $keys->map(fn ($k) => $count($g, $k, $f) / $n)->all()];
             })->values()->all();
         };
-        $sovLlm = $nbRows->groupBy('llm')->sortByDesc(fn ($g) => $g->count())->mapWithKeys(function ($g, $l) use ($keys, $mc) {
-            $v = $keys->mapWithKeys(fn ($k) => [$k => $mc($g, $k)]);
+        // Share of voice by AI: the client and its main competitors only (the first SOV_LLM_COMPETITORS in the Competitors tab order).
+        $focus = $keys->take(1 + self::SOV_LLM_COMPETITORS)->values();
+        $sovLlm = $nbRows->groupBy('llm')->sortByDesc(fn ($g) => $g->count())->mapWithKeys(function ($g, $l) use ($focus, $mc) {
+            $v = $focus->mapWithKeys(fn ($k) => [$k => $mc($g, $k)]);
 
             return [self::llmLabel($l) => $v->map(fn ($n) => $n / max(1, $v->sum()))->all()];
         })->all();
@@ -266,6 +271,7 @@ class AiVisibilityPartOne
             'heatM' => $heat('m'),
             'heatC' => $heat('c'),
             'sovLlm' => $sovLlm,
+            'sovLlmBrands' => $focus->all(),
         ];
     }
 
@@ -388,6 +394,7 @@ class AiVisibilityPartOne
             'heatM' => $heat('m'),
             'heatC' => $heat('c'),
             'sovLlm' => $sovLlm,
+            'sovLlmBrands' => $withPrompts->pluck('key')->take(1 + self::SOV_LLM_COMPETITORS)->values()->all(),
         ];
     }
 
@@ -483,6 +490,9 @@ class AiVisibilityPartOne
         $cKev = max(1, $byCountry->sum(fn ($c) => $c[1]));
         $countries = $byCountry->sortByDesc(fn ($c) => $c[0])->take(5)
             ->map(fn ($c, $cc) => [strtolower($cc), self::countryName($cc), (int) $c[0], $c[0] / $cSess, (int) $c[1], $c[1] / $cKev])->values()->all();
+        // Countries where AI visitors bought: ranked by key events, then revenue.
+        $kevCountries = $byCountry->filter(fn ($c) => $c[1] > 0)->sortBy([[1, 'desc'], [2, 'desc']])->take(5)
+            ->map(fn ($c, $cc) => [strtolower($cc), self::countryName($cc), (int) $c[1], $c[1] / $cKev, (float) $c[2]])->values()->all();
         // Each assistant's biggest country, e.g. ChatGPT: Saudi Arabia 70%.
         $assistantTop = collect($tables['ai_country_sources_monthly'][$ym] ?? [])->map(function ($cs, $name) {
             $total = max(1, array_sum($cs));
@@ -514,6 +524,8 @@ class AiVisibilityPartOne
             // A month still in progress: GA4 is synced only up to this day.
             'through' => ($to = $tables['live_sync']['to'] ?? null) && str_starts_with($to, $ym) && $to < Carbon::parse($ym.'-01')->endOfMonth()->toDateString()
                 ? Carbon::parse($to)->format('j M') : null,
+            'kevCountries' => $kevCountries,
+            'countryKeyEvents' => $byCountry->isNotEmpty() ? (int) $byCountry->sum(fn ($c) => $c[1]) : null,
             'countrySessions' => $byCountry->isNotEmpty() ? (int) $byCountry->sum(fn ($c) => $c[0]) : null,
             'assistantTop' => $assistantTop,
             'silent' => $silent,

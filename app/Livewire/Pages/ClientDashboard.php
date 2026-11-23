@@ -568,6 +568,9 @@ class ClientDashboard extends Component
                 // never returns AI impressions, so imported values stay untouched.
                 if (!empty($ga4['total_sessions'])) {
                     $row->total_sessions = $ga4['total_sessions'];
+                    // Site key events and revenue for the same days, so "conversion vs site" compares like with like.
+                    $row->total_key_events = $ga4['total_key_events'] ?? $row->total_key_events;
+                    $row->total_revenue = $ga4['total_revenue'] ?? $row->total_revenue;
                 }
                 if (array_key_exists('ai_sessions', $ga4)) {
                     $row->ai_sessions   = $ga4['ai_sessions'];
