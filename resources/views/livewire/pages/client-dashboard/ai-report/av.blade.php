@@ -535,7 +535,7 @@ html[data-theme="light"] .av {
   </section>
 
   <section class="av-sec" id="traffic">
-    <div class="av-shrow"><h2 class="av-sh">AI traffic and behaviour</h2>@if($T['available'])<span class="av-pill real">Real data · GA4{{ $T['clarity'] ? ' and Clarity' : '' }} · {{ $av['shortMonth'] }}</span>@else<span class="av-pill warn">No GA4 data for {{ $av['shortMonth'] }}</span>@endif{!! $eye('kpis') !!}</div>
+    <div class="av-shrow"><h2 class="av-sh">AI traffic and behaviour</h2>@if($T['available'])<span class="av-pill real">Real data · GA4{{ $T['clarity'] ? ' and Clarity' : '' }} · {{ $av['shortMonth'] }}{{ $T['through'] ? ' · 1 to '.$T['through'].' only' : '' }}</span>@else<span class="av-pill warn">No GA4 data for {{ $av['shortMonth'] }}</span>@endif{!! $eye('kpis') !!}</div>
     <div class="av-kpis">
       <div class="av-kpi"><p class="av-kl">AI sessions</p><p class="av-kv">{{ $int($T['sessions']) }}</p><p class="av-kn">GA4 · floor</p></div>
       <div class="av-kpi"><p class="av-kl">Share of site</p><p class="av-kv">{{ $pct($T['share'], 2) }}</p><p class="av-kn">of all sessions</p></div>
