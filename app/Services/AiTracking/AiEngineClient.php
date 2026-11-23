@@ -14,8 +14,8 @@ class AiEngineClient
     // 'dataforseo': the assistant's name in DataForSEO's LLM Responses API, used when
     // tracking goes through DataForSEO. 'serp': a Google AI answer read from DataForSEO's SERP API.
     public const ENGINES = [
-        'chatgpt' => ['label' => 'ChatGPT', 'config' => 'openai', 'dataforseo' => 'chat_gpt'],
-        'gemini' => ['label' => 'Gemini', 'config' => 'gemini', 'dataforseo' => 'gemini', 'dataforseo_country' => false],
+        'chatgpt' => ['label' => 'ChatGPT', 'config' => 'openai', 'dataforseo' => 'chat_gpt', 'scraper' => 'chat_gpt'],
+        'gemini' => ['label' => 'Gemini', 'config' => 'gemini', 'dataforseo' => 'gemini', 'dataforseo_country' => false, 'scraper' => 'gemini'],
         'perplexity' => ['label' => 'Perplexity', 'config' => 'perplexity', 'dataforseo' => 'perplexity'],
         'claude' => ['label' => 'Claude', 'config' => 'claude', 'dataforseo' => 'claude'],
         'google_ai_overview' => ['label' => 'Google AI Overviews', 'config' => 'dataforseo', 'serp' => 'organic'],
@@ -41,7 +41,7 @@ class AiEngineClient
             return false;
         }
 
-        return self::viaDataForSeo($engine) || filled(config('services.ai_tracking.'.self::ENGINES[$engine]['config'].'.key'));
+        return self::viaScraper($engine) || self::viaDataForSeo($engine) || filled(config('services.ai_tracking.'.self::ENGINES[$engine]['config'].'.key'));
     }
 
     public static function dataForSeoReady(): bool
@@ -83,9 +83,26 @@ class AiEngineClient
     /** Assistants that can answer with web search off, i.e. from what they learned in training alone. */
     public const MEMORY_ENGINES = ['chatgpt', 'gemini', 'claude'];
 
+    /**
+     * True when this assistant's web answers come from its real consumer app (chatgpt.com, gemini.google.com),
+     * opened from the asking country by DataForSEO's LLM Scraper: what a shopper there actually sees.
+     */
+    public static function viaScraper(string $engine): bool
+    {
+        if (! isset(self::ENGINES[$engine]['scraper']) || ! self::dataForSeoReady()) {
+            return false;
+        }
+        $on = array_map('trim', explode(',', strtolower((string) config('services.ai_tracking.scraper', ''))));
+
+        return in_array($engine, $on, true);
+    }
+
     /** How each source takes the asking country, for the location check. */
     public static function locationMethod(string $engine): string
     {
+        if (self::viaScraper($engine)) {
+            return 'Real app opened from that country (DataForSEO LLM Scraper)';
+        }
         if (isset(self::ENGINES[$engine]['serp'])) {
             return 'Google results page loaded from that country (DataForSEO location)';
         }
@@ -119,6 +136,10 @@ class AiEngineClient
         }
         $country = $country && strlen($country) === 2 ? strtolower($country) : null;
 
+        // Memory mode (search off) needs the API: the real app decides for itself when to search.
+        if ($web && self::viaScraper($engine)) {
+            return $this->llmScraper($engine, $prompt, $country);
+        }
         if (self::viaDataForSeo($engine)) {
             return isset(self::ENGINES[$engine]['serp'])
                 ? $this->googleAiAnswer($engine, $prompt, $country)
@@ -309,6 +330,44 @@ class AiEngineClient
         }
 
         return ['text' => $text, 'sources' => self::unique($sources), 'model' => self::model($engine), 'location' => $applied];
+    }
+
+    /**
+     * The answer a shopper sees in the real ChatGPT or Gemini app, opened from the asking country.
+     * Text comes from the answer's text and table blocks (pictures dropped); sources are the links the
+     * answer cites, not every page the app read.
+     */
+    private function llmScraper(string $engine, string $prompt, ?string $country): array
+    {
+        $loc = self::location($country);
+        $task = ['keyword' => mb_substr($prompt, 0, 2000), 'language_code' => preg_match('/\p{Arabic}/u', $prompt) ? 'ar' : 'en'] + $loc;
+        $res = $this->dataForSeo('ai_optimization/'.self::ENGINES[$engine]['scraper'].'/llm_scraper/live/advanced', $task);
+
+        $parts = [];
+        $sources = [];
+        foreach ($res['sources'] ?? [] as $s) {
+            if (! empty($s['url'])) {
+                $sources[] = self::source($s['url'], $s['source_name'] ?? $s['title'] ?? null, filled($s['domain'] ?? null) ? self::domainOf($s['domain']) : null);
+            }
+        }
+        foreach ($res['items'] ?? [] as $item) {
+            $type = (string) ($item['type'] ?? '');
+            if (str_ends_with($type, '_text') || str_ends_with($type, '_table')) {
+                $parts[] = trim((string) ($item['markdown'] ?? ''));
+            }
+            foreach ($item['sources'] ?? [] as $s) {
+                if (! empty($s['url'])) {
+                    $sources[] = self::source($s['url'], $s['source_name'] ?? $s['title'] ?? null, filled($s['domain'] ?? null) ? self::domainOf($s['domain']) : null);
+                }
+            }
+        }
+        $text = trim(preg_replace('/!\[[^\]]*\]\([^)]*\)/', '', implode("\n\n", array_filter($parts))));
+        if ($text === '') {
+            $text = trim(preg_replace('/!\[[^\]]*\]\([^)]*\)/', '', (string) ($res['markdown'] ?? '')));
+        }
+        $applied = ($loc['location_code'] ?? null) === 2840 && $country !== 'us' ? 'us' : ($country ?? 'us');
+
+        return ['text' => $text, 'sources' => self::unique($sources), 'model' => self::label($engine).' app'.(filled($res['model'] ?? null) ? ' ('.$res['model'].')' : ''), 'location' => $applied];
     }
 
     /** An assistant's answer with web search on, through DataForSEO's LLM Responses API. */

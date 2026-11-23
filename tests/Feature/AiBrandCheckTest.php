@@ -66,6 +66,38 @@ class AiBrandCheckTest extends TestCase
         $client->ask('perplexity', 'about Al Shifa', 'sa', false);
     }
 
+    public function test_chatgpt_and_gemini_web_answers_come_from_the_real_app_in_the_asking_country(): void
+    {
+        config(['services.ai_tracking.dataforseo' => ['login' => 'l', 'password' => 'p'], 'services.ai_tracking.scraper' => 'chatgpt,gemini']);
+        Http::fake([
+            'api.dataforseo.com/v3/ai_optimization/chat_gpt/llm_scraper/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [[
+                'model' => 'gpt-6', 'markdown' => 'unused',
+                'sources' => [['url' => 'https://www.mewa.gov.sa/x.pdf?utm_source=chatgpt.com', 'domain' => 'www.mewa.gov.sa', 'source_name' => 'MEWA']],
+                'search_results' => [['url' => 'https://read-but-not-cited.com/', 'domain' => 'read-but-not-cited.com']],
+                'items' => [
+                    ['type' => 'chat_gpt_text', 'markdown' => 'Try **Al Shifa** Sidr.', 'sources' => null],
+                    ['type' => 'chat_gpt_images', 'markdown' => '![jar](https://images.openai.com/a.png)'],
+                    ['type' => 'chat_gpt_text', 'markdown' => 'Or Rashof.', 'sources' => [['url' => 'https://rashof.com/ar', 'domain' => 'rashof.com', 'title' => 'Rashof']]],
+                ],
+            ]]]]]),
+            'api.openai.com/*' => Http::response(['model' => 'gpt-test', 'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => 'From memory.', 'annotations' => []]]]]]),
+        ]);
+        $client = new AiEngineClient;
+
+        $this->assertTrue(AiEngineClient::viaScraper('chatgpt'));
+        $this->assertFalse(AiEngineClient::viaScraper('perplexity'));
+        $a = $client->ask('chatgpt', 'best sidr honey', 'sa');
+        $this->assertSame("Try **Al Shifa** Sidr.\n\nOr Rashof.", $a['text']);              // pictures dropped
+        $this->assertSame(['mewa.gov.sa', 'rashof.com'], array_column($a['sources'], 'domain')); // cited only
+        $this->assertSame('ChatGPT app (gpt-6)', $a['model']);
+        $this->assertSame('sa', $a['location']);
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'llm_scraper') && $r[0]['location_code'] === 2682 && $r[0]['language_code'] === 'en');
+
+        // Memory mode (web search off) still goes to the API: the real app searches when it likes.
+        $this->assertSame('From memory.', $client->ask('chatgpt', 'about Al Shifa', 'sa', false)['text']);
+        $this->assertSame('Real app opened from that country (DataForSEO LLM Scraper)', AiEngineClient::locationMethod('gemini'));
+    }
+
     public function test_dataforseo_memory_mode_sends_no_search_and_no_country(): void
     {
         config(['services.ai_tracking.dataforseo' => ['login' => 'l', 'password' => 'p'], 'services.ai_tracking.via' => 'dataforseo']);

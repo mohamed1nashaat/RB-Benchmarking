@@ -32,6 +32,7 @@ class AiPromptTrackingTest extends TestCase
             'services.ai_tracking.ollama' => ['key' => 'test-ollama', 'host' => 'https://ollama.com', 'model' => 'gpt-oss:120b'],
             'services.ai_tracking.sentiment' => 'off',
             'services.ai_tracking.via' => 'direct',
+            'services.ai_tracking.scraper' => '',   // the real-app scraper has its own test
             'services.ai_tracking.dataforseo' => ['login' => null, 'password' => null],
         ]);
     }
