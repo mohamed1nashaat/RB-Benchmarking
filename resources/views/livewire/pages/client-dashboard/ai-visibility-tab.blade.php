@@ -58,14 +58,22 @@
         @if($aiVisibilitySection === 'settings')
             <button type="button" wire:click="setAiVisibilitySection('overview')" class="btn-secondary">Back to report</button>
         @else
-            @if(!empty($aiPartOne['months']))
-                <label for="av-month" class="micro-label">Month</label>
-                <select id="av-month" wire:model.live="aiReportMonth" class="input-field" style="width:auto">
-                    @foreach($aiPartOne['months'] as $ym => $lbl)
-                        <option value="{{ $ym }}" @selected($ym === $aiPartOne['month'])>{{ $lbl }}</option>
+            {{-- Period: quick ranges, "last N days" (like Shopify) or custom dates. --}}
+            <div class="ai-period" data-testid="ai-period" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;max-width:100%">
+                <div role="group" aria-label="Quick period" style="display:flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--ai-border);border-radius:8px;overflow:hidden">
+                    @foreach(\App\Livewire\Pages\ClientDashboard::AI_PRESETS as $key => $lbl)
+                        <button type="button" wire:click="setAiPeriod('{{ $key }}')" aria-pressed="{{ $aiPreset === $key ? 'true' : 'false' }}"
+                            style="padding:6px 11px;font-size:12px;white-space:nowrap;border-right:1px solid var(--ai-border);{{ $aiPreset === $key ? 'background:#EF4444;color:#fff;font-weight:600' : 'background:transparent;color:var(--ai-text)' }}">{{ $lbl }}</button>
                     @endforeach
-                </select>
-            @endif
+                </div>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ai-muted)">Last
+                    <input type="number" min="1" max="400" inputmode="numeric" wire:model.live.debounce.600ms="aiDays" value="{{ $aiDays }}" placeholder="N" aria-label="Last number of days"
+                        class="input-field" style="width:72px;padding:5px 8px;{{ $aiPreset === 'days' ? 'border-color:#EF4444' : '' }}">
+                    days</label>
+                <input type="date" wire:model.live="aiFrom" value="{{ $aiFrom }}" aria-label="From" class="input-field" style="width:auto;padding:5px 8px" max="{{ $aiTo ?: now()->toDateString() }}">
+                <span style="color:var(--ai-muted)">–</span>
+                <input type="date" wire:model.live="aiTo" value="{{ $aiTo }}" aria-label="To" class="input-field" style="width:auto;padding:5px 8px" min="{{ $aiFrom }}" max="{{ now()->toDateString() }}">
+            </div>
             <button type="button" wire:click="setAiVisibilitySection('settings')" class="btn-secondary">Data &amp; settings</button>
         @endif
     </div>

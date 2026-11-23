@@ -227,6 +227,71 @@ class ClientDashboard extends Component
     public int $aiPeriodMonths = 12;
     // AI Visibility report: selected month (YYYY-MM, '' = default) and the headline metric.
     public string $aiReportMonth = '';
+    // AI Visibility report period: a preset (7d, 30d, 90d, 6m, 12m, this_month, last_month), "last N days", or custom dates.
+    public string $aiPreset = '30d';
+    public ?int $aiDays = null;
+    public string $aiFrom = '';
+    public string $aiTo = '';
+
+    public const AI_PRESETS = ['7d' => '7D', '30d' => '30D', '90d' => '3M', '6m' => '6M', '12m' => '12M', 'this_month' => 'This month', 'last_month' => 'Last month'];
+
+    /** Apply a quick period: sets the from/to dates the report uses. */
+    public function setAiPeriod(string $preset): void
+    {
+        if (! isset(self::AI_PRESETS[$preset])) {
+            return;
+        }
+        $today = Carbon::today();
+        [$from, $to] = match ($preset) {
+            '7d' => [$today->copy()->subDays(6), $today],
+            '30d' => [$today->copy()->subDays(29), $today],
+            '90d' => [$today->copy()->subMonths(3)->addDay(), $today],
+            '6m' => [$today->copy()->subMonths(6)->addDay(), $today],
+            '12m' => [$today->copy()->subMonths(12)->addDay(), $today],
+            'this_month' => [$today->copy()->startOfMonth(), $today],
+            'last_month' => [$today->copy()->subMonthNoOverflow()->startOfMonth(), $today->copy()->subMonthNoOverflow()->endOfMonth()],
+        };
+        $this->aiPreset = $preset;
+        $this->aiDays = null;
+        $this->aiFrom = $from->toDateString();
+        $this->aiTo = $to->toDateString();
+    }
+
+    /** "Last N days" box, like Shopify: N days ending today (1 to 400, the daily data kept). */
+    public function updatedAiDays($value): void
+    {
+        $n = (int) $value;
+        if ($n < 1) {
+            return;
+        }
+        $n = min($n, 400);
+        $this->aiDays = $n;
+        $this->aiPreset = 'days';
+        $this->aiTo = Carbon::today()->toDateString();
+        $this->aiFrom = Carbon::today()->subDays($n - 1)->toDateString();
+    }
+
+    public function updatedAiFrom(): void
+    {
+        $this->aiPreset = 'custom';
+        $this->aiDays = null;
+    }
+
+    public function updatedAiTo(): void
+    {
+        $this->aiPreset = 'custom';
+        $this->aiDays = null;
+    }
+
+    /** @return array{0: string, 1: string} the report's from/to dates; the last 30 days until a period is picked */
+    private function aiRange(): array
+    {
+        if (! $this->aiFrom || ! $this->aiTo) {
+            $this->setAiPeriod($this->aiPreset !== '' && isset(self::AI_PRESETS[$this->aiPreset]) ? $this->aiPreset : '30d');
+        }
+
+        return [$this->aiFrom, $this->aiTo];
+    }
     // Monthly upload: workbook + Semrush exports, checked before saving.
     public $aiImportFiles = [];
     public string $aiImportDate = '';
@@ -2509,7 +2574,7 @@ class ClientDashboard extends Component
             'subCategories' => $subCategories,
             'campaignCategories' => $campaignCategories,
             'aiPartOne' => $this->activeTabIndex === 3 && $this->aiVisibilitySection !== 'settings'
-                ? \App\Services\AiVisibilityPartOne::forTenant($this->clientId, $this->dashboardData['client']['name'] ?? 'the brand', $this->aiReportMonth ?: null) : null,
+                ? \App\Services\AiVisibilityPartOne::forTenant($this->clientId, $this->dashboardData['client']['name'] ?? 'the brand', null, ...$this->aiRange()) : null,
             'aiTracking' => $this->activeTabIndex === 3 && $this->aiVisibilitySection === 'settings'
                 ? $this->aiTrackingSettingsData() : null,
         ])->layout('layouts.app');

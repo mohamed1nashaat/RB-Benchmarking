@@ -47,7 +47,7 @@ class AiVisibilityPartOne
 
     private const ASSISTANTS = ['ChatGPT', 'Gemini', 'Perplexity', 'Claude', 'Copilot', 'DeepSeek'];
 
-    public static function forTenant(int $tenantId, string $clientName, ?string $month = null): array
+    public static function forTenant(int $tenantId, string $clientName, ?string $month = null, ?string $from = null, ?string $to = null): array
     {
         $profile = AiTrackingProfile::where('tenant_id', $tenantId)->first();
         $competitors = Competitor::where('tenant_id', $tenantId)->orderBy('sort_order')->orderBy('name')->get()
@@ -75,6 +75,8 @@ class AiVisibilityPartOne
             'siteHost' => $siteHost ?: $profile?->domain,
             'trackerEngines' => AiEngineClient::available(),
             'month' => $month,
+            'from' => $from,
+            'to' => $to,
             'today' => Carbon::today()->toDateString(),
         ]);
     }
@@ -98,31 +100,47 @@ class AiVisibilityPartOne
             }
         }
 
+        // Date-range mode: any from/to (presets, last N days). Monthly-only sources (Semrush) use the month of 'to'.
+        $range = null;
+        if (! empty($in['from']) && ! empty($in['to'])) {
+            [$from, $to] = [min($in['from'], $in['to']), max($in['from'], $in['to'])];
+            $range = ['from' => $from, 'to' => $to, 'days' => (int) Carbon::parse($from)->diffInDays(Carbon::parse($to)) + 1];
+            $ym = substr($to, 0, 7);
+        }
+        $inPeriod = $range ? fn ($d) => $d >= $range['from'] && $d <= $range['to'] : fn ($d) => str_starts_with((string) $d, $ym);
+
         $brands = self::brands($in);
         $sem = self::semrushFor($in['semrush'] ?? [], $ym, $brands);
         $nonBranded = fn (string $prompt) => ! self::isBranded($prompt, $brands);
 
         $out = [
             'month' => $ym,
-            'monthLabel' => Carbon::parse($ym.'-01')->format('F Y'),
-            'shortMonth' => Carbon::parse($ym.'-01')->format('M Y'),
+            'range' => $range,
+            'monthLabel' => $range ? self::rangeLabel($range['from'], $range['to']) : Carbon::parse($ym.'-01')->format('F Y'),
+            'shortMonth' => $range ? self::rangeLabel($range['from'], $range['to'], true) : Carbon::parse($ym.'-01')->format('M Y'),
             'months' => $choices->reverse()->mapWithKeys(fn ($m) => [$m => Carbon::parse($m.'-01')->format('F Y')])->all(),
             'client' => $brands[0]['name'],
             'brands' => $brands,
         ];
 
         // The weekly tracker replaces Semrush wherever it has answers for the month; Semrush only fills older months.
-        $trk = self::trackerVisibility($in['runs'] ?? [], $ym, $brands, $nonBranded);
+        $trk = self::trackerVisibility($in['runs'] ?? [], $inPeriod, $brands, $nonBranded);
         $vis = $trk['available'] ? $trk : ['source' => 'semrush'] + self::visibility($sem, $brands, $nonBranded);
         // Impressions: observed Search Console numbers beat the Semrush estimate whenever they exist.
-        $gsc = self::gscAi($months->get($ym) ?? [], $in['tables']['gsc_daily'] ?? [], $ym);
+        $gsc = $range ? self::gscAiRange($in['tables']['gsc_daily'] ?? [], $range['from'], $range['to'])
+            : self::gscAi($months->get($ym) ?? [], $in['tables']['gsc_daily'] ?? [], $ym);
         if ($vis['available'] || $gsc) {
             $vis['volume'] = ['imp' => $gsc['imp'] ?? ($vis['volume']['imp'] ?? null), 'impSource' => $gsc ? 'gsc' : (($vis['volume']['imp'] ?? null) !== null ? 'semrush' : null), 'gsc' => $gsc]
                 + ($vis['volume'] ?? ['men' => null, 'cit' => null]);
         }
         $out['visibility'] = $vis;
-        $out['tracker'] = self::tracker($in['runs'] ?? [], $ym, $brands, $nonBranded);
-        $out['traffic'] = self::traffic($months->get($ym) ?? [], $in['tables'] ?? [], $ym, $in['siteHost'] ?? null);
+        $out['tracker'] = self::tracker($in['runs'] ?? [], $inPeriod, $brands, $nonBranded);
+        if ($range) {
+            [$m, $tables] = self::rangeTraffic($in['tables'] ?? [], $range['from'], $range['to']);
+            $out['traffic'] = self::traffic($m, $tables, '__range', $in['siteHost'] ?? null, $range);
+        } else {
+            $out['traffic'] = self::traffic($months->get($ym) ?? [], $in['tables'] ?? [], $ym, $in['siteHost'] ?? null);
+        }
         $out['coverage'] = self::coverage($out, $in['trackerEngines'] ?? []);
 
         return $out;
@@ -141,6 +159,65 @@ class AiVisibilityPartOne
         }
 
         return $list;
+    }
+
+    /**
+     * GA4's daily tables totalled over a date range, in the same shape traffic() reads for a month
+     * (under the key '__range'), plus the month-row style totals. Empty when the sync has no daily data.
+     */
+    private static function rangeTraffic(array $tables, string $from, string $to): array
+    {
+        $in = fn ($rows) => collect($rows ?? [])->filter(fn ($v, $d) => $d >= $from && $d <= $to);
+        $sum3 = function ($days) {
+            $out = [];
+            foreach ($days as $byKey) {
+                foreach ($byKey as $k => [$s, $e, $r]) {
+                    $o = $out[$k] ?? [0, 0, 0.0];
+                    $out[$k] = [$o[0] + $s, $o[1] + $e, round($o[2] + $r, 2)];
+                }
+            }
+
+            return $out;
+        };
+        $channels = $sum3($in($tables['channels_daily'] ?? []));
+        $sources = $sum3($in($tables['ai_source_value_daily'] ?? []));
+        $countries = $sum3($in($tables['ai_countries_daily'] ?? []));
+        $countrySources = [];
+        foreach ($in($tables['ai_country_sources_daily'] ?? []) as $byName) {
+            foreach ($byName as $name => $cs) {
+                foreach ($cs as $cc => $n) {
+                    $countrySources[$name][$cc] = ($countrySources[$name][$cc] ?? 0) + $n;
+                }
+            }
+        }
+        $ai = $channels[GA4AnalyticsService::AI_CHANNEL] ?? null;
+        $m = $channels ? [
+            'ai_sessions' => $ai[0] ?? 0, 'ai_key_events' => $ai[1] ?? 0, 'ai_revenue' => $ai[2] ?? 0.0,
+            'total_sessions' => array_sum(array_column($channels, 0)), 'total_key_events' => array_sum(array_column($channels, 1)),
+        ] : [];
+        $newUsers = $in($tables['ai_new_users_daily'] ?? []);
+        $k = '__range';
+        $tables['channels_monthly'][$k] = $channels;
+        $tables['ai_sources_monthly'][$k] = array_map(fn ($v) => $v[0], $sources);
+        $tables['ai_source_value_monthly'][$k] = $sources;
+        $tables['ai_countries_monthly'][$k] = $countries;
+        $tables['ai_country_sources_monthly'][$k] = $countrySources;
+        $tables['ai_new_users_monthly'][$k] = $newUsers->isNotEmpty() ? (int) $newUsers->sum() : null;
+
+        return [$m, $tables];
+    }
+
+    /** "24 Oct – 23 Nov 2026", or "1 – 23 Nov 2026" inside one month; short form drops the year. */
+    public static function rangeLabel(string $from, string $to, bool $short = false): string
+    {
+        $f = Carbon::parse($from);
+        $t = Carbon::parse($to);
+        $y = $short ? '' : ' '.$t->format('Y');
+        if ($f->isSameMonth($t)) {
+            return ($f->day === $t->day ? '' : $f->format('j').' – ').$t->format('j M').$y;
+        }
+
+        return $f->format('j M').($f->year !== $t->year && ! $short ? ' '.$f->format('Y') : '').' – '.$t->format('j M').$y;
     }
 
     /** The Semrush capture that covers this month: the latest one taken by the end of the following month. */
@@ -174,9 +251,9 @@ class AiVisibilityPartOne
      * Every visibility section from the weekly tracker's answers in this month (real AI sources only).
      * Same shape as visibility(), so the view does not care which source it got.
      */
-    private static function trackerVisibility(array $runs, string $ym, array $brands, callable $nonBranded): array
+    private static function trackerVisibility(array $runs, callable $inPeriod, array $brands, callable $nonBranded): array
     {
-        $runs = collect($runs)->filter(fn ($r) => str_starts_with($r['run_on'], $ym) && ! AiEngineClient::simulated($r['engine']))->values();
+        $runs = collect($runs)->filter(fn ($r) => $inPeriod($r['run_on']) && ! AiEngineClient::simulated($r['engine']))->values();
         if ($runs->isEmpty()) {
             return ['available' => false];
         }
@@ -276,6 +353,24 @@ class AiVisibilityPartOne
     }
 
     /** Observed Google AI Overviews + AI Mode impressions for the month, and which days Search Console covers. */
+    /** Observed Google AI impressions summed over a date range, from the daily Search Console rows. */
+    private static function gscAiRange(array $daily, string $from, string $to): ?array
+    {
+        $days = collect($daily)->filter(fn ($d) => ($d[0] ?? '') >= $from && ($d[0] ?? '') <= $to && ($d[3] ?? null) !== null)->sortBy(0)->values();
+        if ($days->isEmpty()) {
+            return null;
+        }
+        $span = (int) Carbon::parse($from)->diffInDays(Carbon::parse($to)) + 1;
+
+        return [
+            'imp' => (int) $days->sum(3),
+            'days' => $days->count(),
+            'from' => Carbon::parse($days->first()[0])->format('j M'),
+            'to' => Carbon::parse($days->last()[0])->format('j M'),
+            'partial' => $days->count() < $span,
+        ];
+    }
+
     private static function gscAi(array $month, array $daily, string $ym): ?array
     {
         $imp = $month['ai_impressions'] ?? null;
@@ -399,10 +494,10 @@ class AiVisibilityPartOne
     }
 
     /** Sentiment and third-party sources from the weekly prompt tracker (real AI answers). */
-    private static function tracker(array $runs, string $ym, array $brands, callable $nonBranded): array
+    private static function tracker(array $runs, callable $inPeriod, array $brands, callable $nonBranded): array
     {
         $first = collect($runs)->reject(fn ($r) => AiEngineClient::simulated($r['engine']))->min('run_on');
-        $runs = collect($runs)->filter(fn ($r) => str_starts_with($r['run_on'], $ym) && ! AiEngineClient::simulated($r['engine']));
+        $runs = collect($runs)->filter(fn ($r) => $inPeriod($r['run_on']) && ! AiEngineClient::simulated($r['engine']));
         $named = $runs->where('mentioned', true)->filter(fn ($r) => $r['sentiment']);
         $own = collect($brands)->pluck('domain')->filter()->all();
         $domains = $runs->filter(fn ($r) => $nonBranded($r['prompt']))
@@ -444,11 +539,13 @@ class AiVisibilityPartOne
     }
 
     /** GA4 and Clarity numbers for the month. */
-    private static function traffic(array $m, array $tables, string $ym, ?string $siteHost): array
+    private static function traffic(array $m, array $tables, string $ym, ?string $siteHost, ?array $range = null): array
     {
         $clarity = $tables['clarity'] ?? [];
         $clarityMonth = self::captureMonth($tables['captions']['Clarity_AI'] ?? null);
-        $clarityOn = $clarity && $clarityMonth === $ym;
+        // Clarity is a 30-day snapshot: in a date range it shows when its capture day falls inside the range.
+        $captured = self::captureDate($tables['captions']['Clarity_AI'] ?? null);
+        $clarityOn = $clarity && ($range ? ($captured && $captured >= $range['from'] && $captured <= $range['to']) : $clarityMonth === $ym);
         $sessions = $m['ai_sessions'] ?? null;
         $total = $m['total_sessions'] ?? null;
         $aiRate = $sessions ? ($m['ai_key_events'] ?? 0) / $sessions : null;
@@ -522,7 +619,9 @@ class AiVisibilityPartOne
                 ->sortBy([[3, 'desc'], [1, 'desc']])->values()->all(),
             'countries' => $countries,
             // A month still in progress: GA4 is synced only up to this day.
-            'through' => ($to = $tables['live_sync']['to'] ?? null) && str_starts_with($to, $ym) && $to < Carbon::parse($ym.'-01')->endOfMonth()->toDateString()
+            'through' => ($to = $tables['live_sync']['to'] ?? null) && ($range
+                    ? $to < $range['to'] && $to >= $range['from']
+                    : str_starts_with($to, $ym) && $to < Carbon::parse($ym.'-01')->endOfMonth()->toDateString())
                 ? Carbon::parse($to)->format('j M') : null,
             'kevCountries' => $kevCountries,
             'countryKeyEvents' => $byCountry->isNotEmpty() ? (int) $byCountry->sum(fn ($c) => $c[1]) : null,
@@ -610,6 +709,18 @@ class AiVisibilityPartOne
         }
 
         return false;
+    }
+
+    private static function captureDate(?string $caption): ?string
+    {
+        if ($caption && preg_match('/(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/', $caption, $m)) {
+            try {
+                return Carbon::parse("{$m[1]} {$m[2]} {$m[3]}")->toDateString();
+            } catch (\Throwable) {
+            }
+        }
+
+        return null;
     }
 
     private static function captureMonth(?string $caption): ?string
