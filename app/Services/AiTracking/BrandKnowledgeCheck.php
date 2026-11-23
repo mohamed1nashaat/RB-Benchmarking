@@ -156,10 +156,24 @@ class BrandKnowledgeCheck
         if (! is_array($data)) {
             return null;
         }
+        return self::normalise($data);
+    }
+
+    /** Fields that hold lists; every other field holds one value. */
+    public const LIST_FIELDS = ['products', 'certifications', 'complaints', 'where_sold', 'competitors'];
+
+    /** Clean the open model's JSON: lists stay lists, single values become one string (a list there is joined). */
+    public static function normalise(array $data): array
+    {
         $out = [];
         foreach (self::FIELDS as $f) {
             $v = $data[$f] ?? null;
-            $out[$f] = is_array($v) ? array_values(array_filter(array_map(fn ($x) => is_scalar($x) ? trim((string) $x) : null, $v))) : (is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null);
+            $list = is_array($v) ? array_values(array_filter(array_map(fn ($x) => is_scalar($x) ? trim((string) $x) : null, $v), fn ($x) => $x !== null && $x !== '')) : null;
+            if (in_array($f, self::LIST_FIELDS, true)) {
+                $out[$f] = $list ?? (is_scalar($v) && trim((string) $v) !== '' ? [trim((string) $v)] : []);
+            } else {
+                $out[$f] = $list !== null ? (implode(', ', $list) ?: null) : (is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null);
+            }
         }
 
         return $out;
