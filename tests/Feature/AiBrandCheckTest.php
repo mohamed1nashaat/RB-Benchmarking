@@ -146,6 +146,9 @@ class AiBrandCheckTest extends TestCase
         $this->assertSame(['Sidr honey'], $row->facts['products']);
         $this->assertNull($row->facts['company']);
         $this->assertArrayNotHasKey('extra', $row->facts);
+        // A list where one value belongs is joined; a single value where a list belongs becomes a list.
+        $n = BrandKnowledgeCheck::normalise(['founded' => ['1983'], 'origin' => ['Saudi Arabia', 'Libya'], 'products' => 'Sidr honey', 'complaints' => null]);
+        $this->assertSame(['1983', 'Saudi Arabia, Libya', ['Sidr honey'], []], [$n['founded'], $n['origin'], $n['products'], $n['complaints']]);
         $this->assertSame('none', AiBrandCheck::where(['brand' => 'Al Shifa', 'engine' => 'chatgpt', 'mode' => 'memory', 'language' => 'en'])->value('location'));
         $this->assertStringContainsString('«عسل الشفاء»', AiBrandCheck::where(['brand' => 'Al Shifa', 'language' => 'ar'])->value('prompt'));
         $this->assertLessThanOrEqual(500, mb_strlen(BrandKnowledgeCheck::prompt('عسل الشفاء', 'ar')));
