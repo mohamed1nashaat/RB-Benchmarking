@@ -74,7 +74,7 @@ class AiVisibilityPartOneTest extends TestCase
     {
         $v = AiVisibilityPartOne::build($this->input())['visibility'];
 
-        $this->assertSame(['imp' => 250, 'men' => 3, 'cit' => 2], $v['volume']);
+        $this->assertSame(['imp' => 250, 'men' => 3, 'cit' => 2, 'topics' => 2, 'demand' => 1500], $v['volume']);
         $this->assertEquals(['sa', 'Saudi Arabia', 3, 1.0, 1, 0.5], $v['countries'][0]);
         $this->assertSame(['ChatGPT', 2 / 3, 0.5], $v['llm'][0]);
         $this->assertSame([['Honey shops', 4], ['Sidr honey', 1]], $v['topics']);
@@ -137,8 +137,14 @@ class AiVisibilityPartOneTest extends TestCase
             $this->assertStringContainsString($s, $html);
         }
 
+        // Every box has an eye icon that explains how its numbers are worked out.
+        $this->assertSame(22, substr_count($html, 'class="av-eye"'));
+        $this->assertStringContainsString('monthly searches (1,500 in all)', $html);
+
         $empty = AiVisibilityPartOne::build($this->input(['semrush' => [], 'months' => [], 'tables' => []]));
-        $this->assertStringContainsString('No Semrush capture covers', view('livewire.pages.client-dashboard.ai-report.av', ['av' => $empty])->render());
+        $emptyHtml = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $empty])->render();
+        $this->assertStringContainsString('No Semrush capture covers', $emptyHtml);
+        $this->assertSame(22, substr_count($emptyHtml, 'class="av-eye"'));
     }
 
     public function test_competitor_sentiment_rates_each_named_brand(): void

@@ -166,6 +166,8 @@ class AiVisibilityPartOne
             'imp' => $client['topics'] ? (int) round($imp) : null,
             'men' => $mine->isNotEmpty() ? $mine->where('m', true)->count() : ($metrics['mentions'] ?? null),
             'cit' => $mine->isNotEmpty() ? $mine->where('c', true)->count() : ($metrics['citations'] ?? null),
+            'topics' => count($client['topics'] ?? []),
+            'demand' => (int) collect($client['topics'] ?? [])->sum(fn ($t) => (float) ($t['volume'] ?? 0)),
         ];
 
         // Share of voice: brand summaries (mentions + citations), every tracked brand with a Semrush summary.
