@@ -48,6 +48,8 @@ class AiVisibilityPartOneTest extends TestCase
                 'channels_monthly' => ['2026-10' => ['AI Assistant' => [200, 8, 2000], 'Paid Search' => [1000, 50, 9000], 'Referral' => [800, 2, 100], 'Paid Social' => [8000, 140, 20000]]],
                 'ai_sources_monthly' => ['2026-10' => ['ChatGPT' => 190, 'Gemini' => 10]],
                 'ai_new_users_monthly' => ['2026-10' => 150],
+                'ai_countries_monthly' => ['2026-10' => ['AE' => [20, 0, 0.0], 'SA' => [80, 4, 900.0]]],
+                'ai_country_sources_monthly' => ['2026-10' => ['ChatGPT' => ['SA' => 70, 'AE' => 20], 'Perplexity' => ['SA' => 10]]],
                 'captions' => ['Clarity_AI' => 'Captured 27 Oct 2026, last 30 days.'],
                 'clarity' => ['pages' => [['page' => '/en', 'citations' => 30], ['page' => '/ar', 'citations' => 10]], 'summary' => ['Citations' => 40, 'AI-referred sessions (Clarity)' => 120],
                     'behaviour' => ['Sessions' => ['ai' => 100, 'site' => 9000], 'Scroll depth' => ['ai' => .5, 'site' => .4], 'Dead clicks' => ['ai' => .05, 'site' => .07], 'Quick backs' => ['ai' => .1, 'site' => .12]]],
@@ -228,5 +230,21 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertSame(['imp' => 8988, 'days' => 2, 'from' => '1 Nov', 'to' => '4 Nov', 'partial' => true], $v['volume']['gsc']);
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($in)])->render();
         $this->assertStringContainsString('Google AI, Search Console · 1 Nov to 4 Nov', $html);
+    }
+
+    public function test_country_boxes_show_real_ai_visitors_by_country(): void
+    {
+        $t = AiVisibilityPartOne::build($this->input())['traffic'];
+
+        $this->assertEquals(['sa', 'Saudi Arabia', 80, 0.8, 4, 1.0], $t['countries'][0]);
+        $this->assertEquals(['ae', 'United Arab Emirates', 20, 0.2, 0, 0.0], $t['countries'][1]);
+        $this->assertSame(100, $t['countrySessions']);
+        $this->assertSame(['assistant' => 'ChatGPT', 'country' => 'Saudi Arabia', 'share' => 70 / 90, 'sessions' => 90], $t['assistantTop'][0]);
+
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input())])->render();
+        $this->assertStringContainsString('AI visitors by country', $html);
+        $this->assertStringContainsString('ChatGPT (90 visits): Saudi Arabia 78%', $html);
+        $nov = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input(['month' => '2026-11']))])->render();
+        $this->assertStringContainsString('No AI visits by country for November 2026 yet', $nov);
     }
 }

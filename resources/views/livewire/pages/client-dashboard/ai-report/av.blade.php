@@ -154,14 +154,14 @@
             'The subjects '.$client.' is already known for in AI answers.',
         ],
         'cmen' => [
-            'Answers naming '.$client.', grouped by the country the question was asked from. The share is out of all '.$int($vol['men'] ?? null).' mentions.',
-            $semSrc,
-            'Where '.$client.' is visible. Country is where the question was asked from, not where readers live.',
+            'Visits to '.$client.'\'s site that came from an AI assistant (GA4\'s AI Assistant channel: ChatGPT, Perplexity, Gemini, Copilot and others), grouped by the visitor\'s country. The share is out of all '.$int($T['countrySessions'] ?? null).' AI visits this month. No AI company says where its users are; this is the one place real users\' countries show up.',
+            'GA4 Data API (live sync in Data & settings): sessions by country and source, AI Assistant channel only.',
+            'Which countries real AI users who click through to '.$client.' are in. A floor: Google AI Overviews clicks arrive as Google organic, and some assistants pass no referrer.',
         ],
         'ccit' => [
-            'Answers linking to one of '.$client.'\'s pages, grouped by the same 5 countries. The share is out of all '.$int($vol['cit'] ?? null).' citations.',
-            $semSrc,
-            'Where AI sends people to the '.$client.' site.',
+            'Key events (purchases in this GA4 property) from those AI visits, for the same 5 countries. The share is out of all key events from AI visitors this month.',
+            'GA4 Data API (live sync in Data & settings), AI Assistant channel only.',
+            'Which countries AI visitors actually buy from.',
         ],
         'lmen' => [
             'Each AI model\'s share of '.$client.'\'s mentions.',
@@ -427,16 +427,17 @@ html[data-theme="light"] .av {
         @if($V['available'] && $V['topics'])<div class="av-bars">{!! $bars($V['topics'], $int, ['fill' => 'ac']) !!}</div>@else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
-        <div class="av-mh"><div><p class="av-mt">Mentions by country</p><p class="av-ms">Top 5, share of {{ $client }} mentions</p></div>{!! $eye('cmen') !!}</div>
-        @if($V['available'] && $V['countries'])
-          <div class="av-list">@foreach($V['countries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[2]) }}</span><span class="p">{{ $pct($c[3]) }}</span></div>@endforeach</div>
-        @else<p class="av-note">{{ $noSem }}</p>@endif
+        <div class="av-mh"><div><p class="av-mt">AI visitors by country</p><p class="av-ms">Top 5, share of visits from AI assistants (GA4)</p></div>{!! $eye('cmen') !!}</div>
+        @if($T['countries'])
+          <div class="av-list">@foreach($T['countries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[2]) }}</span><span class="p">{{ $pct($c[3]) }}</span></div>@endforeach</div>
+          @if($T['assistantTop'])<p class="av-note">{{ collect($T['assistantTop'])->take(3)->map(fn ($a) => $a['assistant'].' ('.$int($a['sessions']).' visits): '.$a['country'].' '.$pct($a['share'], 0))->implode(' · ') }}</p>@endif
+        @else<p class="av-note">No AI visits by country for {{ $av['monthLabel'] }} yet. Sync GA4 in Data &amp; settings.</p>@endif
       </div>
       <div class="av-mod">
-        <div class="av-mh"><div><p class="av-mt">Citations by country</p><p class="av-ms">Same top 5, share of {{ $client }} citations</p></div>{!! $eye('ccit') !!}</div>
-        @if($V['available'] && $V['countries'])
-          <div class="av-list">@foreach($V['countries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[4]) }}</span><span class="p">{{ $pct($c[5]) }}</span></div>@endforeach</div>
-        @else<p class="av-note">{{ $noSem }}</p>@endif
+        <div class="av-mh"><div><p class="av-mt">AI key events by country</p><p class="av-ms">Same top 5, share of key events from AI visitors</p></div>{!! $eye('ccit') !!}</div>
+        @if($T['countries'])
+          <div class="av-list">@foreach($T['countries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[4]) }}</span><span class="p">{{ $pct($c[5]) }}</span></div>@endforeach</div>
+        @else<p class="av-note">No AI visits by country for {{ $av['monthLabel'] }} yet. Sync GA4 in Data &amp; settings.</p>@endif
       </div>
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Mentions by LLM</p><p class="av-ms">Where {{ $client }} gets named</p></div>{!! $eye('lmen') !!}</div>
@@ -596,7 +597,7 @@ html[data-theme="light"] .av {
       <li><b>Share of voice</b>: the brand's mentions plus citations, divided by the mentions plus citations of all tracked brands{{ $isTrk ? '' : ' with a Semrush summary' }}.</li>
       <li><b>Sentiment</b>: positive mentions divided by all mentions of that brand, from the weekly prompt tracker's answers.</li>
       <li><b>Impressions</b>: how often Google showed {{ $client }}'s site in AI Overviews and AI Mode, from Search Console (observed). Other AI assistants publish no impression counts. Only when a month has no Search Console numbers does the report fall back to Semrush's estimate.</li>
-      <li><b>Country</b>: the location the question was asked from, not where a reader sits. The report lists the top 5 by mentions.</li>
+      <li><b>Country</b>: no AI company says where its users are. The two country boxes in the overview are real AI visitors to {{ $client }}'s site by their GA4 country. Elsewhere, country means where the tracker asked the question from.</li>
       <li><b>AI traffic and behaviour is real data</b> from {{ $client }}'s GA4 (live sync) and the Clarity export filtered to AI visitors. AI sessions are a floor: Google AI Overviews clicks arrive as Google organic, and some assistants send no referrer. Top cited pages come from Clarity, which reports Copilot citations.</li>
       <li>{{ $isTrk ? 'Topics are the tracked questions\' topic labels.' : 'Topics are Semrush\'s topic names.' }} Every market number counts only non-branded questions (no tracked brand name, in any spelling, in the prompt or its topic): each brand's mentions and citations are counted inside those answers.</li>
     </ul>

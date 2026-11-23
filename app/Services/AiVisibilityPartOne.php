@@ -463,6 +463,21 @@ class AiVisibilityPartOne
         $pageTotal = (int) ($clarity['summary']['Citations'] ?? $pages->sum('citations'));
         $host = $siteHost ? preg_replace('/^www\./', '', strtolower($siteHost)) : '';
 
+        // Where AI visitors are (GA4 country of sessions from AI assistants): top 5 by sessions.
+        $byCountry = collect($tables['ai_countries_monthly'][$ym] ?? []);
+        $cSess = max(1, $byCountry->sum(fn ($c) => $c[0]));
+        $cKev = max(1, $byCountry->sum(fn ($c) => $c[1]));
+        $countries = $byCountry->sortByDesc(fn ($c) => $c[0])->take(5)
+            ->map(fn ($c, $cc) => [strtolower($cc), self::countryName($cc), (int) $c[0], $c[0] / $cSess, (int) $c[1], $c[1] / $cKev])->values()->all();
+        // Each assistant's biggest country, e.g. ChatGPT: Saudi Arabia 70%.
+        $assistantTop = collect($tables['ai_country_sources_monthly'][$ym] ?? [])->map(function ($cs, $name) {
+            $total = max(1, array_sum($cs));
+            arsort($cs);
+            $cc = (string) array_key_first($cs);
+
+            return ['assistant' => $name, 'country' => self::countryName($cc), 'share' => $cs[$cc] / $total, 'sessions' => $total];
+        })->sortByDesc('sessions')->values()->all();
+
         return [
             'available' => $sessions !== null,
             'clarity' => $clarityOn,
@@ -477,6 +492,9 @@ class AiVisibilityPartOne
             'newUsers' => $tables['ai_new_users_monthly'][$ym] ?? null,
             'referrals' => $clarityOn ? ($clarity['summary']['AI-referred sessions (Clarity)'] ?? null) : null,
             'assistants' => $assistants->map(fn ($n, $a) => [$a, (int) $n])->values()->all(),
+            'countries' => $countries,
+            'countrySessions' => $byCountry->isNotEmpty() ? (int) $byCountry->sum(fn ($c) => $c[0]) : null,
+            'assistantTop' => $assistantTop,
             'silent' => $silent,
             'behaviour' => $clarityOn && $beh ? [
                 'sessions' => $beh['Sessions']['ai'] ?? null, 'scroll' => $beh['Scroll depth']['ai'] ?? null,
@@ -515,7 +533,7 @@ class AiVisibilityPartOne
                 $v['available'] ? ($tr['sentiment'] && $g && ! $g['partial'] && $isTrk ? 'ok' : 'part') : ($g ? 'part' : 'no'),
                 $status,
                 $v['available'] ? trim($impNote.' '.($tr['sentiment'] ? 'Sentiment from the tracker.' : 'Sentiment waits for tracker answers.')) : $none.' '.$impNote,
-                $stack(array_merge([$trackerTag, $gscTag], $retire, ['MySQL']))],
+                $stack(array_merge([$trackerTag, $gscTag, ['GA4 Data API (AI visitors by country)', (bool) $t['countries']]], $retire, ['MySQL']))],
             ['Market and competitors', 'Brand shares, top countries',
                 ! $v['available'] ? 'no' : ($missing ? 'part' : 'ok'),
                 $status,
