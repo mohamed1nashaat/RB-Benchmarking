@@ -225,6 +225,7 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertSame('Honey shops', $v['heatM'][0][0]);
         $this->assertEquals([1 / 3, 2 / 3, 0], $v['heatM'][0][1]);
         $this->assertNotContains('Open model (Ollama)', array_keys($v['sovLlm']));
+        $this->assertSame(['b0', 'b1', 'b2'], $v['sovLlmBrands']);   // client + up to 5 competitors
     }
 
     public function test_impressions_come_from_search_console_when_it_has_the_month(): void
@@ -248,6 +249,7 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertEquals(['sa', 'Saudi Arabia', 80, 0.8, 4, 1.0], $t['countries'][0]);
         $this->assertEquals(['ae', 'United Arab Emirates', 20, 0.2, 0, 0.0], $t['countries'][1]);
         $this->assertSame(100, $t['countrySessions']);
+        $this->assertEquals([['sa', 'Saudi Arabia', 4, 1.0, 900.0]], $t['kevCountries']);   // UAE made none, so it is not listed
         $this->assertSame([['ChatGPT', 190, 8, 2000.0], ['Gemini', 10, 0, 0.0]], $t['assistantValue']);
         $this->assertNull($t['through']);
         $part = $this->input(['month' => '2026-11']);
@@ -259,6 +261,7 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertStringContainsString('AI visitors by country', $html);
         $this->assertStringContainsString('ChatGPT (90 visits): Saudi Arabia 78%', $html);
         $this->assertStringContainsString('SAR 2,000', $html);
+        $this->assertStringContainsString('Only 4 key events from AI visitors this month', $html);
         $nov = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input(['month' => '2026-11']))])->render();
         $this->assertStringContainsString('No AI visits by country for November 2026 yet', $nov);
     }

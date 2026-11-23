@@ -159,7 +159,7 @@
             'Which countries real AI users who click through to '.$client.' are in. A floor: Google AI Overviews clicks arrive as Google organic, and some assistants pass no referrer.',
         ],
         'ccit' => [
-            'Key events (purchases in this GA4 property) from those AI visits, for the same 5 countries. The share is out of all key events from AI visitors this month.',
+            'Key events (purchases in this GA4 property) from AI visits, by the buyer\'s country, with the revenue they brought. Only countries with at least one key event are listed, most first.',
             'GA4 Data API (live sync in Data & settings), AI Assistant channel only.',
             'Which countries AI visitors actually buy from.',
         ],
@@ -209,7 +209,7 @@
             'How AIs talk about competitors compared with '.$client.'.',
         ],
         'sllm' => [
-            $nbHow.' Inside each AI model, each brand\'s mentions plus citations divided by all brands\'.',
+            $nbHow.' Inside each AI, each brand\'s mentions plus citations divided by the total for '.$client.' and its main competitors: the first '.\App\Services\AiVisibilityPartOne::SOV_LLM_COMPETITORS.' in the Competitors tab order (reorder there to change them).',
             $semSrc.$mkSrc,
             'Which model favours which brand.',
         ],
@@ -434,9 +434,11 @@ html[data-theme="light"] .av {
         @else<p class="av-note">No AI visits by country for {{ $av['monthLabel'] }} yet. Sync GA4 in Data &amp; settings.</p>@endif
       </div>
       <div class="av-mod">
-        <div class="av-mh"><div><p class="av-mt">AI key events by country</p><p class="av-ms">Same top 5, share of key events from AI visitors</p></div>{!! $eye('ccit') !!}</div>
-        @if($T['countries'])
-          <div class="av-list">@foreach($T['countries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[4]) }}</span><span class="p">{{ $pct($c[5]) }}</span></div>@endforeach</div>
+        <div class="av-mh"><div><p class="av-mt">AI key events by country</p><p class="av-ms">Where AI visitors bought: key events and revenue</p></div>{!! $eye('ccit') !!}</div>
+        @if($T['kevCountries'])
+          <div class="av-list">@foreach($T['kevCountries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[2]) }}</span><span class="p">SAR {{ $int($c[4]) }}</span></div>@endforeach</div>
+          @if(($T['countryKeyEvents'] ?? 0) < 30)<p class="av-note">Only {{ $int($T['countryKeyEvents']) }} key event{{ $T['countryKeyEvents'] === 1 ? '' : 's' }} from AI visitors this month, so read the split as early.</p>@endif
+        @elseif($T['countries'])<p class="av-note">AI visitors made no key events in {{ $av['monthLabel'] }}.</p>
         @else<p class="av-note">No AI visits by country for {{ $av['monthLabel'] }} yet. Sync GA4 in Data &amp; settings.</p>@endif
       </div>
       <div class="av-mod">
@@ -512,11 +514,11 @@ html[data-theme="light"] .av {
       @endif
     </div>
     <div class="av-mod">
-      <div class="av-mh"><div><p class="av-mt">Share of voice by LLM</p><p class="av-ms">Each brand's share of voice inside each model</p></div>{!! $eye('sllm') !!}</div>
+      <div class="av-mh"><div><p class="av-mt">Share of voice by LLM</p><p class="av-ms">{{ $client }} and its {{ max(0, count($V['sovLlmBrands'] ?? []) - 1) }} main competitors: each one's share of voice inside each AI</p></div>{!! $eye('sllm') !!}</div>
       @if($V['available'] && $V['sovLlm'])
-        @php $llmNames = array_keys($V['sovLlm']); $sovByBrand = collect($mk['brands'])->mapWithKeys(fn ($k) => [$k => array_map(fn ($l) => $V['sovLlm'][$l][$k] ?? 0, $llmNames)])->all(); @endphp
+        @php $llmNames = array_keys($V['sovLlm']); $sovKeys = $V['sovLlmBrands'] ?? $mk['brands']; $sovByBrand = collect($sovKeys)->mapWithKeys(fn ($k) => [$k => array_map(fn ($l) => $V['sovLlm'][$l][$k] ?? 0, $llmNames)])->all(); @endphp
         <div class="av-keys">{!! $keys($llmNames) !!}</div>
-        <div class="av-tw"><div class="av-chart av-wide" {!! $tip !!}>{!! $grouped($mk['brands'], $llmNames, $sovByBrand, true) !!}{!! $tipBox !!}</div></div>{!! $marketNote !!}
+        <div class="av-tw"><div class="av-chart av-wide" {!! $tip !!}>{!! $grouped($sovKeys, $llmNames, $sovByBrand, true) !!}{!! $tipBox !!}</div></div>{!! $marketNote !!}
       @else<p class="av-note">{{ $noSem }}</p>@endif
     </div>
     <div class="av-g2">
