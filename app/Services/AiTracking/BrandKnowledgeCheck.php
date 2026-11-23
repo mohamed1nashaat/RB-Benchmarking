@@ -3,7 +3,6 @@
 namespace App\Services\AiTracking;
 
 use App\Models\AiBrandCheck;
-use App\Models\AiPromptRun;
 use App\Models\AiTrackingProfile;
 use App\Services\OllamaService;
 use Illuminate\Support\Carbon;
@@ -49,34 +48,21 @@ class BrandKnowledgeCheck
     }
 
     /**
-     * The client plus the competitors named most often in the last 30 days of tracker answers.
+     * The client plus its main competitors: the first $top in the Competitors tab order (the same five the
+     * report's "Share of voice by LLM" uses). $only names specific competitors instead.
      *
      * @return array<int, array{name: string, aliases: array, client: bool}>
      */
     public function brandsFor(AiTrackingProfile $profile, int $top = 5, array $only = []): array
     {
-        $all = $this->tracker->brandsFor($profile);
+        $all = $this->tracker->brandsFor($profile);   // client first, then competitors in tab order
         if ($only) {
             $want = array_map('mb_strtolower', $only);
 
             return array_values(array_filter($all, fn ($b) => $b['client'] || in_array(mb_strtolower($b['name']), $want, true)));
         }
-        $counts = [];
-        AiPromptRun::where('tenant_id', $profile->tenant_id)->where('status', 'ok')->where('run_on', '>=', Carbon::today()->subDays(30))
-            ->whereNotIn('engine', array_keys(array_filter(AiEngineClient::ENGINES, fn ($e) => $e['simulated'] ?? false)))
-            ->select(['id', 'brands'])->chunkById(500, function ($runs) use (&$counts) {
-                foreach ($runs as $r) {
-                    foreach ((array) $r->brands as $b) {
-                        if (empty($b['client']) && ($b['rank'] ?? null) !== null) {
-                            $counts[$b['name']] = ($counts[$b['name']] ?? 0) + 1;
-                        }
-                    }
-                }
-            });
-        arsort($counts);
-        $topNames = array_slice(array_keys($counts), 0, $top);
 
-        return array_values(array_filter($all, fn ($b) => $b['client'] || in_array($b['name'], $topNames, true)));
+        return array_slice($all, 0, 1 + $top);
     }
 
     /**

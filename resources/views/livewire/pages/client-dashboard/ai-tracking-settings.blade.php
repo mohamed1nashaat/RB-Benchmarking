@@ -101,7 +101,7 @@
 {{-- Brand knowledge check: what each AI says when asked about a brand directly --}}
 <div class="card p-5 mt-4" data-testid="ai-brand-check">
     <h3 class="text-base font-semibold tracking-tight text-white">Brand knowledge check</h3>
-    <p class="text-xs text-gray-500 mt-1 leading-relaxed max-w-3xl">On the 1st of each month every AI is asked "what do you know about this honey brand?" for the client and the 5 competitors AIs name most, in Arabic and English. ChatGPT, Gemini and Claude answer twice: from memory (web search off, only what they learned in training) and with web search. Perplexity and Google AI Mode always search. The facts in each answer are read into fields by the open model; compare them with the brand's real facts. Fields where the AIs disagree are flagged.</p>
+    <p class="text-xs text-gray-500 mt-1 leading-relaxed max-w-3xl">On the 1st of each month every AI is asked "what do you know about this honey brand?" for the client and its 5 main competitors (the first 5 in the Competitors tab), in Arabic and English. ChatGPT, Gemini and Claude answer twice: from memory (web search off, only what they learned in training) and with web search. Perplexity and Google AI Mode always search. The facts in each answer are read into fields by the open model; compare them with the brand's real facts. Fields where the AIs disagree are flagged.</p>
     @forelse($at['brandChecks'] as $bc)
         <details @if($bc['client']) open @endif style="margin-top:14px;border:1px solid var(--ai-border);border-radius:8px;padding:10px 12px">
             <summary style="cursor:pointer;font-size:14px;color:var(--ai-text)"><strong>{{ $bc['brand'] }}</strong>@if($bc['client']) <span class="air-tag">client</span>@endif
