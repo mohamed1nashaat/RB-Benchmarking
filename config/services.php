@@ -96,6 +96,8 @@ return [
         // DataForSEO: Google AI Overviews and AI Mode, plus any assistant with no key of its own,
         // or listed in 'via' ("gemini,perplexity", or "dataforseo" for all). Paid from DataForSEO credit.
         'via' => env('AI_TRACKING_VIA', 'direct'),
+        // Assistants whose web answers come from their real consumer app, opened from the asking country (DataForSEO LLM Scraper).
+        'scraper' => env('AI_TRACKING_SCRAPER', 'chatgpt,gemini'),
         'dataforseo' => ['login' => env('DATAFORSEO_LOGIN'), 'password' => env('DATAFORSEO_PASSWORD')],
     ],
 
