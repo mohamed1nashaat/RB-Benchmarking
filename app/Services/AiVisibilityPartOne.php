@@ -17,9 +17,12 @@ use Illuminate\Support\Collection;
  * Data for the AI Visibility report (Part 1: visibility, market and competitors, AI traffic).
  *
  * Sources, all read from the database:
- *  - Semrush AI Visibility exports (semrush_reports): brand summaries for share of voice, and per-answer
- *    prompt rows (model, country, topic, mentioned / cited) for everything else in the visibility sections.
- *  - Weekly prompt tracker answers (ai_prompt_runs): sentiment and third-party cited domains.
+ *  - Weekly prompt tracker answers (ai_prompt_runs): every visibility section (mentions, citations, share of
+ *    voice, countries, AI sources, market, topics), sentiment and third-party cited domains. Simulated engines
+ *    (the open model) are left out.
+ *  - Search Console (ai_visibility_months.ai_impressions + report_tables.gsc_daily): observed Google AI Overviews
+ *    and AI Mode impressions.
+ *  - Semrush AI Visibility exports (semrush_reports): only for months the tracker has no answers for. Being retired.
  *  - GA4 live sync (ai_visibility_months + report_tables): AI sessions, revenue, channels, assistants, new users.
  *  - Microsoft Clarity workbook (report_tables.clarity): cited pages, AI referrals and on-site behaviour.
  */
@@ -29,7 +32,7 @@ class AiVisibilityPartOne
     public const ACCENT = 'var(--ac)';
 
     // Countries and AI models: brand red first, then warm grays.
-    public const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
+    public const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)'];
 
     // Competitors: warm grays only, so brand red always means the client.
     public const OTHERS = ['var(--o1)', 'var(--o2)', 'var(--o3)', 'var(--o4)'];
@@ -53,8 +56,8 @@ class AiVisibilityPartOne
         $months = AiVisibilityMonth::where('tenant_id', $tenantId)->orderBy('month')->get()->keyBy('month')->map(fn ($m) => $m->toArray())->all();
         $runs = AiPromptRun::where('ai_prompt_runs.tenant_id', $tenantId)->where('status', 'ok')
             ->join('ai_tracked_prompts', 'ai_tracked_prompts.id', '=', 'ai_prompt_runs.ai_tracked_prompt_id')
-            ->get(['ai_tracked_prompts.prompt', 'ai_prompt_runs.engine', 'ai_prompt_runs.run_on', 'ai_prompt_runs.brand_mentioned', 'ai_prompt_runs.brand_cited', 'ai_prompt_runs.sentiment', 'ai_prompt_runs.sources', 'ai_prompt_runs.brands'])
-            ->map(fn ($r) => ['prompt' => $r->prompt, 'engine' => $r->engine, 'run_on' => substr((string) $r->run_on, 0, 10), 'mentioned' => (bool) $r->brand_mentioned,
+            ->get(['ai_tracked_prompts.prompt', 'ai_tracked_prompts.country', 'ai_tracked_prompts.topic', 'ai_prompt_runs.engine', 'ai_prompt_runs.run_on', 'ai_prompt_runs.brand_mentioned', 'ai_prompt_runs.brand_cited', 'ai_prompt_runs.sentiment', 'ai_prompt_runs.sources', 'ai_prompt_runs.brands'])
+            ->map(fn ($r) => ['prompt' => $r->prompt, 'country' => strtolower((string) $r->country), 'topic' => trim((string) $r->topic), 'engine' => $r->engine, 'run_on' => substr((string) $r->run_on, 0, 10), 'mentioned' => (bool) $r->brand_mentioned,
                 'cited' => (bool) $r->brand_cited, 'sentiment' => $r->sentiment, 'sources' => $r->sources ?? [], 'brands' => $r->brands ?? []])->all();
         $tables = $snapshot?->report_tables ?? [];
         $siteHost = collect($snapshot?->top_ai_pages ?? [])->pluck('url')->map(fn ($u) => parse_url((string) $u, PHP_URL_HOST))->filter()->first();
@@ -95,7 +98,16 @@ class AiVisibilityPartOne
             'brands' => $brands,
         ];
 
-        $out['visibility'] = self::visibility($sem, $brands, $nonBranded);
+        // The weekly tracker replaces Semrush wherever it has answers for the month; Semrush only fills older months.
+        $trk = self::trackerVisibility($in['runs'] ?? [], $ym, $brands, $nonBranded);
+        $vis = $trk['available'] ? $trk : ['source' => 'semrush'] + self::visibility($sem, $brands, $nonBranded);
+        // Impressions: observed Search Console numbers beat the Semrush estimate whenever they exist.
+        $gsc = self::gscAi($months->get($ym) ?? [], $in['tables']['gsc_daily'] ?? [], $ym);
+        if ($vis['available'] || $gsc) {
+            $vis['volume'] = ['imp' => $gsc['imp'] ?? ($vis['volume']['imp'] ?? null), 'impSource' => $gsc ? 'gsc' : (($vis['volume']['imp'] ?? null) !== null ? 'semrush' : null), 'gsc' => $gsc]
+                + ($vis['volume'] ?? ['men' => null, 'cit' => null]);
+        }
+        $out['visibility'] = $vis;
         $out['tracker'] = self::tracker($in['runs'] ?? [], $ym, $brands, $nonBranded);
         $out['traffic'] = self::traffic($months->get($ym) ?? [], $in['tables'] ?? [], $ym, $in['siteHost'] ?? null);
         $out['coverage'] = self::coverage($out, $in['trackerEngines'] ?? []);
@@ -142,6 +154,127 @@ class AiVisibilityPartOne
             'month' => $month,
             'captured' => $client['captured_at'] ?? $rows->max('captured_at'),
             'byBrand' => $byBrand,
+        ];
+    }
+
+    /**
+     * Every visibility section from the weekly tracker's answers in this month (real AI sources only).
+     * Same shape as visibility(), so the view does not care which source it got.
+     */
+    private static function trackerVisibility(array $runs, string $ym, array $brands, callable $nonBranded): array
+    {
+        $runs = collect($runs)->filter(fn ($r) => str_starts_with($r['run_on'], $ym) && ! AiEngineClient::simulated($r['engine']))->values();
+        if ($runs->isEmpty()) {
+            return ['available' => false];
+        }
+        // One row per answer and brand: did the answer name it, did it link to the brand's site.
+        $rows = $runs->map(function ($r) use ($brands) {
+            $found = collect($r['brands'] ?? [])->keyBy('name');
+            $per = [];
+            foreach ($brands as $b) {
+                $f = $b['client'] ? null : ($found[$b['name']] ?? null);
+                $per[$b['key']] = $b['client']
+                    ? ['m' => (bool) $r['mentioned'], 'c' => (bool) $r['cited']]
+                    : ['m' => ($f['rank'] ?? null) !== null, 'c' => (bool) ($f['cited'] ?? false)];
+            }
+
+            return ['prompt' => (string) $r['prompt'], 'llm' => $r['engine'], 'country' => strtolower((string) ($r['country'] ?? '')), 'topic' => trim((string) ($r['topic'] ?? '')), 'per' => $per];
+        });
+        $count = fn (Collection $set, string $key, string $f) => $set->filter(fn ($r) => $r['per'][$key][$f])->count();
+        $keys = collect($brands)->pluck('key');
+
+        // Overview, client: every answer, branded questions included.
+        $men = $count($rows, 'b0', 'm');
+        $cit = $count($rows, 'b0', 'c');
+        $menTotal = max(1, $men);
+        $citTotal = max(1, $cit);
+        $mc = fn (Collection $g, string $k) => $count($g, $k, 'm') + $count($g, $k, 'c');
+        $topics = $rows->groupBy('topic')->map(fn ($g, $t) => [$t, $mc($g, 'b0')])->filter(fn ($r) => $r[0] !== '' && $r[1] > 0)->sortByDesc(1)->take(5)->values()->all();
+        $countries = $rows->groupBy('country')->map(fn ($g, $cc) => [
+            $cc, self::countryName($cc), $count($g, 'b0', 'm'), $count($g, 'b0', 'm') / $menTotal, $count($g, 'b0', 'c'), $count($g, 'b0', 'c') / $citTotal,
+        ])->filter(fn ($r) => $r[0] !== '' && ($r[2] + $r[4]) > 0)->sortByDesc(2)->take(5)->values()->all();
+        $llm = $rows->groupBy('llm')->map(fn ($g, $l) => [self::llmLabel($l), $count($g, 'b0', 'm') / $menTotal, $count($g, 'b0', 'c') / $citTotal, $count($g, 'b0', 'm')])
+            ->sortByDesc(3)->values()->map(fn ($r) => array_slice($r, 0, 3))->all();
+
+        // Share of voice: each brand's mentions + citations over all tracked brands', every answer.
+        $sv = $keys->mapWithKeys(fn ($k) => [$k => ['mv' => $count($rows, $k, 'm'), 'cv' => $count($rows, $k, 'c')]]);
+        $tm = max(1, $sv->sum('mv'));
+        $tc = max(1, $sv->sum('cv'));
+        $ta = max(1, $sv->sum(fn ($r) => $r['mv'] + $r['cv']));
+        $sov = $sv->filter(fn ($r) => $r['mv'] + $r['cv'] > 0)->map(fn ($r, $k) => ['key' => $k, 'sov' => ($r['mv'] + $r['cv']) / $ta, 'm' => $r['mv'] / $tm, 'c' => $r['cv'] / $tc])
+            ->sortByDesc('sov')->values()->all();
+
+        // Market, topics and models: non-branded questions only.
+        $nbRows = $rows->filter(fn ($r) => $nonBranded($r['prompt'].' | '.$r['topic']))->values();
+        $share = function (string $f) use ($keys, $nbRows, $count) {
+            $v = $keys->mapWithKeys(fn ($k) => [$k => $count($nbRows, $k, $f)]);
+
+            return $v->map(fn ($n) => $n / max(1, $v->sum()))->sortDesc()->map(fn ($s, $k) => [$k, $s])->values()->all();
+        };
+        $topCountries = $nbRows->flatMap(fn ($r) => collect($r['per'])->filter(fn ($p) => $p['m'])->map(fn () => $r['country']))->filter()->countBy()->sortDesc()->take(5)->keys()->values();
+        $cb = fn (string $f) => $keys->mapWithKeys(fn ($k) => [$k => $topCountries->map(fn ($cc) => $count($nbRows->where('country', $cc), $k, $f))->all()])->all();
+        $heat = function (string $f) use ($nbRows, $keys, $count) {
+            $totals = $nbRows->groupBy('topic')->map(fn ($g) => $keys->sum(fn ($k) => $count($g, $k, $f)))->filter(fn ($n, $t) => $t !== '' && $n > 0)->sortDesc()->take(7);
+
+            return $totals->map(function ($n, $t) use ($nbRows, $keys, $count, $f) {
+                $g = $nbRows->where('topic', $t);
+
+                return [$t, $keys->map(fn ($k) => $count($g, $k, $f) / $n)->all()];
+            })->values()->all();
+        };
+        $sovLlm = $nbRows->groupBy('llm')->sortByDesc(fn ($g) => $g->count())->mapWithKeys(function ($g, $l) use ($keys, $mc) {
+            $v = $keys->mapWithKeys(fn ($k) => [$k => $mc($g, $k)]);
+
+            return [self::llmLabel($l) => $v->map(fn ($n) => $n / max(1, $v->sum()))->all()];
+        })->all();
+        $dates = $runs->pluck('run_on')->unique()->sort()->values();
+
+        return [
+            'available' => true,
+            'source' => 'tracker',
+            'captured' => Carbon::parse($dates->last())->format('j M Y'),
+            'runDates' => $dates->map(fn ($d) => Carbon::parse($d)->format('j M'))->all(),
+            'answers' => $rows->count(),
+            'prompts' => $rows->pluck('prompt')->unique()->count(),
+            'nonBrandedPrompts' => $nbRows->pluck('prompt')->unique()->count(),
+            'models' => $rows->pluck('llm')->unique()->count(),
+            'volume' => ['imp' => null, 'men' => $men, 'cit' => $cit],
+            'sov' => $sov,
+            'sovMissing' => [],
+            'topics' => $topics,
+            'countries' => $countries,
+            'llm' => $llm,
+            'market' => [
+                'brands' => $keys->all(),
+                'missing' => [],
+                'bm' => $share('m'),
+                'bc' => $share('c'),
+                'countries' => $topCountries->map(fn ($cc) => [$cc, self::countryName($cc)])->all(),
+                'cbm' => $cb('m'),
+                'cbc' => $cb('c'),
+            ],
+            'heatM' => $heat('m'),
+            'heatC' => $heat('c'),
+            'sovLlm' => $sovLlm,
+        ];
+    }
+
+    /** Observed Google AI Overviews + AI Mode impressions for the month, and which days Search Console covers. */
+    private static function gscAi(array $month, array $daily, string $ym): ?array
+    {
+        $imp = $month['ai_impressions'] ?? null;
+        if ($imp === null) {
+            return null;
+        }
+        $days = collect($daily)->filter(fn ($d) => str_starts_with((string) ($d[0] ?? ''), $ym) && ($d[3] ?? null) !== null)->pluck(0)->sort()->values();
+        $inMonth = Carbon::parse($ym.'-01')->daysInMonth;
+
+        return [
+            'imp' => (int) $imp,
+            'days' => $days->count() ?: null,
+            'from' => $days->first() ? Carbon::parse($days->first())->format('j M') : null,
+            'to' => $days->last() ? Carbon::parse($days->last())->format('j M') : null,
+            'partial' => $days->isNotEmpty() && $days->count() < $inMonth,
         ];
     }
 
@@ -251,7 +384,7 @@ class AiVisibilityPartOne
     /** Sentiment and third-party sources from the weekly prompt tracker (real AI answers). */
     private static function tracker(array $runs, string $ym, array $brands, callable $nonBranded): array
     {
-        $runs = collect($runs)->filter(fn ($r) => str_starts_with($r['run_on'], $ym));
+        $runs = collect($runs)->filter(fn ($r) => str_starts_with($r['run_on'], $ym) && ! AiEngineClient::simulated($r['engine']));
         $named = $runs->where('mentioned', true)->filter(fn ($r) => $r['sentiment']);
         $own = collect($brands)->pluck('domain')->filter()->all();
         $domains = $runs->filter(fn ($r) => $nonBranded($r['prompt']))
@@ -363,32 +496,41 @@ class AiVisibilityPartOne
         $v = $d['visibility'];
         $t = $d['traffic'];
         $tr = $d['tracker'];
-        $semrush = $v['available'] ? 'Semrush capture '.$v['captured'] : null;
-        $trackerTag = ['Weekly prompt tracker'.($engines ? ': '.implode(', ', array_map(fn ($e) => AiEngineClient::label($e), $engines)) : ''), $tr['answers'] > 0];
+        $isTrk = ($v['source'] ?? null) === 'tracker';
+        $real = array_filter($engines, fn ($e) => ! AiEngineClient::simulated($e));
+        $trackerName = 'Weekly AI question tracker'.($real ? ' ('.count($real).' AI sources)' : '');
+        $trackerTag = [$trackerName, $tr['answers'] > 0];
         $stack = fn (array $tags) => array_map(fn ($x) => is_array($x) ? $x : [$x, true], $tags);
         $missing = $v['available'] ? $v['market']['missing'] : [];
+        $g = $v['volume']['gsc'] ?? null;
+        $gscTag = ['Search Console (AI Overviews + AI Mode)', (bool) $g];
+        $status = ! $v['available'] ? 'No AI answers for this month'
+            : ($isTrk ? 'Real · tracker, '.number_format($v['answers']).' answers ('.self::list($v['runDates']).')' : 'Real · Semrush capture '.$v['captured'].' (being replaced)');
+        $none = 'No tracker answers or Semrush capture for this month.';
+        $retire = $isTrk ? [] : [['Semrush AI Visibility (CSV upload, being retired)', true]];
+        $impNote = $g ? 'Impressions are observed in Search Console'.($g['partial'] && $g['to'] ? ', '.$g['from'].' to '.$g['to'].' only' : '').'.' : 'No Search Console AI impressions for this month'.($v['available'] && ! $isTrk ? '; Semrush estimate shown' : '').'.';
 
         return [
-            ['Overview', 'Volume, share of voice, sentiment, topics, countries, LLMs',
-                $v['available'] ? ($tr['sentiment'] ? 'ok' : 'part') : 'no',
-                $v['available'] ? 'Real · '.$semrush : 'No Semrush capture',
-                $v['available'] ? ($tr['sentiment'] ? 'Sentiment from the weekly prompt tracker.' : 'Sentiment waits for answers from the weekly prompt tracker.') : 'Upload the Semrush brand topics and prompts exports in Data & settings.',
-                $stack(['Semrush AI Visibility (CSV upload)', 'MySQL', $trackerTag])],
+            ['Overview', 'Volume, share of voice, sentiment, topics, countries, AI sources',
+                $v['available'] ? ($tr['sentiment'] && $g && ! $g['partial'] && $isTrk ? 'ok' : 'part') : ($g ? 'part' : 'no'),
+                $status,
+                $v['available'] ? trim($impNote.' '.($tr['sentiment'] ? 'Sentiment from the tracker.' : 'Sentiment waits for tracker answers.')) : $none.' '.$impNote,
+                $stack(array_merge([$trackerTag, $gscTag], $retire, ['MySQL']))],
             ['Market and competitors', 'Brand shares, top countries',
                 ! $v['available'] ? 'no' : ($missing ? 'part' : 'ok'),
-                $v['available'] ? 'Real · '.$semrush : 'No Semrush capture',
-                $missing ? 'No prompt export yet for '.self::list($missing).'. Counts non-branded prompts only.' : 'Counts non-branded prompts only.',
-                $stack(['Semrush prompts export per brand', 'MySQL'])],
+                $status,
+                ! $v['available'] ? $none : ($missing ? 'No prompt export yet for '.self::list($missing).'. ' : '').'Counts non-branded questions only'.($isTrk ? ', all '.count($d['brands']).' tracked brands.' : '.'),
+                $stack(array_merge([$trackerTag], $retire, ['MySQL']))],
             ['Topics', 'Topic by brand tables',
-                ! $v['available'] ? 'no' : ($missing ? 'part' : 'ok'),
-                $v['available'] ? 'Real · '.$semrush : 'No Semrush capture',
-                'Uses the Semrush topic names: the 7 topics with the most non-branded mentions or citations.',
-                $stack(['Semrush topics', 'MySQL'])],
-            ['Competitors', 'Sentiment, share of voice by LLM, pages, domains',
+                ! $v['available'] ? 'no' : 'part',
+                $status,
+                $isTrk ? 'Topic labels come from the tracked questions; most hold one question each until the new question list groups them.' : 'Uses the Semrush topic names: the 7 topics with the most non-branded mentions or citations.',
+                $stack(array_merge([$trackerTag], $retire, [['Topic groups on the new question list', false], 'MySQL']))],
+            ['Competitors', 'Sentiment, share of voice by AI source, pages, domains',
                 ! $v['available'] ? 'no' : ($tr['sentiment'] && $tr['domains'] && $t['pages'] ? 'ok' : 'part'),
-                $v['available'] ? 'Real · '.$semrush : 'No Semrush capture',
-                trim(($tr['answers'] ? '' : 'Competitor sentiment and third-party domains need answers from the weekly prompt tracker. ').($t['pages'] ? 'Cited pages come from Clarity (Copilot).' : 'Cited pages need the Clarity export for this month.')),
-                $stack(['Semrush prompts export per brand', 'Microsoft Clarity (workbook upload)', 'MySQL', $trackerTag])],
+                $status,
+                trim(($tr['answers'] ? '' : 'Competitor sentiment and third-party domains need tracker answers. ').($t['pages'] ? 'Cited pages come from Clarity (Copilot).' : 'Cited pages need the Clarity export for this month.')),
+                $stack(array_merge([$trackerTag], $retire, ['Microsoft Clarity (workbook upload)', 'MySQL']))],
             ['AI traffic', 'GA4 sessions, conversion, revenue, new users',
                 $t['available'] ? 'ok' : 'no',
                 $t['available'] ? 'Real · '.$d['monthLabel'] : 'No GA4 data for this month',

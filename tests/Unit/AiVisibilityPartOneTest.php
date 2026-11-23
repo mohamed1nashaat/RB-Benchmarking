@@ -74,7 +74,9 @@ class AiVisibilityPartOneTest extends TestCase
     {
         $v = AiVisibilityPartOne::build($this->input())['visibility'];
 
-        $this->assertSame(['imp' => 250, 'men' => 3, 'cit' => 2, 'topics' => 2, 'demand' => 1500], $v['volume']);
+        // No tracker answers and no Search Console numbers: Semrush fills the month, impressions are its estimate.
+        $this->assertSame('semrush', $v['source']);
+        $this->assertSame(['imp' => 250, 'impSource' => 'semrush', 'gsc' => null, 'men' => 3, 'cit' => 2, 'topics' => 2, 'demand' => 1500], $v['volume']);
         $this->assertEquals(['sa', 'Saudi Arabia', 3, 1.0, 1, 0.5], $v['countries'][0]);
         $this->assertSame(['ChatGPT', 2 / 3, 0.5], $v['llm'][0]);
         $this->assertSame([['Honey shops', 4], ['Sidr honey', 1]], $v['topics']);
@@ -139,11 +141,11 @@ class AiVisibilityPartOneTest extends TestCase
 
         // Every box has an eye icon that explains how its numbers are worked out.
         $this->assertSame(22, substr_count($html, 'class="av-eye"'));
-        $this->assertStringContainsString('monthly searches (1,500 in all)', $html);
+        $this->assertStringContainsString('monthly searches (1,500 across 2 topics)', $html);
 
         $empty = AiVisibilityPartOne::build($this->input(['semrush' => [], 'months' => [], 'tables' => []]));
         $emptyHtml = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $empty])->render();
-        $this->assertStringContainsString('No Semrush capture covers', $emptyHtml);
+        $this->assertStringContainsString('No AI answers for', $emptyHtml);
         $this->assertSame(22, substr_count($emptyHtml, 'class="av-eye"'));
     }
 
@@ -172,5 +174,59 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertStringContainsString('Rival · 2 of 3', $html);
         $this->assertStringNotContainsString('No competitor sentiment', $html);
         $this->assertStringContainsString('No competitor sentiment', view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input())])->render());
+    }
+
+    private function trackerRun(string $prompt, string $engine, string $cc, string $topic, bool $me, bool $meCited, array $rival, string $day = '2026-10-06'): array
+    {
+        return ['prompt' => $prompt, 'country' => $cc, 'topic' => $topic, 'engine' => $engine, 'run_on' => $day, 'mentioned' => $me, 'cited' => $meCited,
+            'sentiment' => $me ? 'positive' : null, 'sources' => [],
+            'brands' => [['name' => 'Brand', 'client' => true, 'rank' => $me ? 1 : null, 'cited' => $meCited], ['name' => 'Rival', 'client' => false] + $rival, ['name' => 'Quiet', 'client' => false, 'rank' => null, 'cited' => false]]];
+    }
+
+    public function test_tracker_answers_replace_semrush_and_leave_the_simulated_model_out(): void
+    {
+        $runs = [
+            $this->trackerRun('best honey shop', 'chatgpt', 'sa', 'Honey shops', true, true, ['rank' => 2, 'cited' => false]),
+            $this->trackerRun('best honey shop', 'gemini', 'sa', 'Honey shops', false, false, ['rank' => 1, 'cited' => true]),
+            $this->trackerRun('sidr honey price', 'google_ai_overview', 'ae', 'Sidr honey', true, false, ['rank' => null, 'cited' => false]),
+            // Branded: counts in the overview, not in the market.
+            $this->trackerRun('هل عسل الشفاء أصلي', 'chatgpt', 'sa', 'Brand', true, false, ['rank' => null, 'cited' => false]),
+            // Simulated open model: never counted.
+            $this->trackerRun('best honey shop', 'ollama', 'sa', 'Honey shops', true, true, ['rank' => null, 'cited' => false]),
+            // Another month: not counted in October.
+            $this->trackerRun('best honey shop', 'chatgpt', 'sa', 'Honey shops', true, true, ['rank' => null, 'cited' => false], '2026-11-23'),
+        ];
+        $v = AiVisibilityPartOne::build($this->input(['runs' => $runs]))['visibility'];
+
+        $this->assertSame('tracker', $v['source']);
+        $this->assertSame(4, $v['answers']);
+        $this->assertSame(3, $v['volume']['men']);
+        $this->assertSame(1, $v['volume']['cit']);
+        // Share of voice over every answer: Brand 3 + 1, Rival 2 + 1.
+        $this->assertEquals([['b0', 4 / 7], ['b1', 3 / 7]], array_map(fn ($r) => [$r['key'], $r['sov']], $v['sov']));
+        // Market: the branded question is dropped, every brand is counted, nobody is "missing".
+        $this->assertSame([], $v['market']['missing']);
+        $this->assertEquals([['b0', 0.5], ['b1', 0.5], ['b2', 0.0]], $v['market']['bm']);
+        $this->assertEquals(['sa', 'Saudi Arabia', 2, 2 / 3, 1, 1.0], $v['countries'][0]);
+        $this->assertEquals(['ChatGPT', 2 / 3, 1.0], $v['llm'][0]);
+        $this->assertSame([['Honey shops', 2], ['Sidr honey', 1], ['Brand', 1]], $v['topics']);
+        // Honey shops: Brand named once, Rival twice.
+        $this->assertSame('Honey shops', $v['heatM'][0][0]);
+        $this->assertEquals([1 / 3, 2 / 3, 0], $v['heatM'][0][1]);
+        $this->assertNotContains('Open model (Ollama)', array_keys($v['sovLlm']));
+    }
+
+    public function test_impressions_come_from_search_console_when_it_has_the_month(): void
+    {
+        $in = $this->input(['month' => '2026-11']);
+        $in['months']['2026-11']['ai_impressions'] = 8988;
+        $in['tables']['gsc_daily'] = [['2026-10-31', 10, 100, 2000], ['2026-11-01', 10, 100, 2100], ['2026-11-04', null, null, 1978], ['2026-11-05', 5, 50, null]];
+        $v = AiVisibilityPartOne::build($in)['visibility'];
+
+        $this->assertSame(8988, $v['volume']['imp']);
+        $this->assertSame('gsc', $v['volume']['impSource']);
+        $this->assertSame(['imp' => 8988, 'days' => 2, 'from' => '1 Nov', 'to' => '4 Nov', 'partial' => true], $v['volume']['gsc']);
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($in)])->render();
+        $this->assertStringContainsString('Google AI, Search Console · 1 Nov to 4 Nov', $html);
     }
 }
