@@ -109,6 +109,137 @@
     $mk = $V['available'] ? $V['market'] : null;
     $marketNote = $mk && $mk['missing'] ? '<p class="av-note">No prompt export yet for '.e(implode(', ', $mk['missing'])).', so '.(count($mk['missing']) > 1 ? 'they are' : 'it is').' not in this chart.</p>' : '';
     $heatHead = '<tr><th>Topic</th>'.collect($av['brands'])->map(fn ($b) => '<th'.($b['client'] ? ' class="me"' : '').'>'.e($b['name']).'</th>')->implode('').'</tr>';
+
+    // Eye icon on every box: how the number is worked out, where it comes from, what it is for.
+    $vol = $V['volume'] ?? [];
+    $semSrc = $V['available']
+        ? 'Semrush AI Visibility exports uploaded in Data & settings, captured '.$V['captured'].'. For '.$client.': '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' prompts on '.implode(', ', array_column($V['llm'], 0)).'.'
+        : 'Semrush AI Visibility exports uploaded in Data & settings. None covers '.$av['monthLabel'].' yet.';
+    $mkSrc = $mk ? ' Brands with a prompt export: '.collect($mk['brands'])->map(fn ($k) => $B[$k]['name'])->implode(', ').'.'.($mk['missing'] ? ' Not included yet: '.implode(', ', $mk['missing']).'.' : '') : '';
+    $trSrc = 'Weekly prompt tracker: the tracked questions are asked every Monday on each AI source and the full answers are stored. '.number_format($TR['answers']).' answers in '.$av['monthLabel'].'.';
+    $nbHow = 'Only questions that name no tracked brand count, so brand searches do not inflate anyone\'s share.';
+    $why = [
+        'vol' => [
+            'Impressions: for each of the '.number_format($vol['topics'] ?? 0).' Semrush topics where '.$client.' appears, the topic\'s monthly searches ('.number_format($vol['demand'] ?? 0).' in all) times the share of AI answers in that topic that name '.$client.', added up. An estimate, not a count. Mentions: answers in the prompts export that name '.$client.'. Citations: answers that link to one of '.$client.'\'s pages.',
+            $semSrc,
+            'The size of '.$client.'\'s presence in AI answers. Compare it month to month.',
+        ],
+        'sov' => [
+            'Each brand\'s mentions plus citations, divided by the total for every tracked brand that has a Semrush summary.',
+            'Semrush brand summaries, one per brand.'.($V['available'] && $V['sovMissing'] ? ' No summary yet for '.implode(', ', $V['sovMissing']).'.' : ''),
+            'How much of the AI conversation '.$client.' owns against competitors.',
+        ],
+        'sent' => [
+            'A language model reads every tracker answer that names '.$client.' and rates the tone positive, neutral or negative. Positive answers divided by all rated answers.',
+            $trSrc,
+            'Whether AIs recommend '.$client.' or only list it. A low positive share points to reviews or claims worth fixing.',
+        ],
+        'top5' => [
+            $client.'\'s answers grouped by Semrush topic. Each bar is mentions plus citations in that topic, branded questions included.',
+            $semSrc,
+            'The subjects '.$client.' is already known for in AI answers.',
+        ],
+        'cmen' => [
+            'Answers naming '.$client.', grouped by the country the question was asked from. The share is out of all '.$int($vol['men'] ?? null).' mentions.',
+            $semSrc,
+            'Where '.$client.' is visible. Country is where the question was asked from, not where readers live.',
+        ],
+        'ccit' => [
+            'Answers linking to one of '.$client.'\'s pages, grouped by the same 5 countries. The share is out of all '.$int($vol['cit'] ?? null).' citations.',
+            $semSrc,
+            'Where AI sends people to the '.$client.' site.',
+        ],
+        'lmen' => [
+            'Each AI model\'s share of '.$client.'\'s mentions.',
+            $semSrc,
+            'Which assistants know '.$client.', and which need work.',
+        ],
+        'lcit' => [
+            'Each AI model\'s share of the links to '.$client.' pages.',
+            $semSrc,
+            'Which assistants send people to the site.',
+        ],
+        'mmen' => [
+            $nbHow.' Each brand\'s mentions in those answers, divided by all brands\' mentions.',
+            'Semrush prompts export per brand.'.$mkSrc,
+            'Who wins the open questions buyers ask before they pick a brand.',
+        ],
+        'mcit' => [
+            $nbHow.' Each brand\'s links in those answers, divided by all brands\' links.',
+            'Semrush prompts export per brand.'.$mkSrc,
+            'Whose site AI points buyers to on open questions.',
+        ],
+        'tcm' => [
+            $nbHow.' The 5 countries with the most mentions overall; each bar is one brand\'s mention count there.',
+            'Semrush prompts export per brand.'.$mkSrc,
+            'Where each competitor is strong, country by country.',
+        ],
+        'tcc' => [
+            $nbHow.' Same 5 countries; each bar is one brand\'s citation count there.',
+            'Semrush prompts export per brand.'.$mkSrc,
+            'Where each competitor\'s site gets linked, country by country.',
+        ],
+        'hm' => [
+            $nbHow.' The 7 topics with the most mentions. Each cell is the brand\'s share of the mentions in that topic. Outlined = leader, — = no prompt export for that brand.',
+            'Semrush topics and prompts exports.'.$mkSrc,
+            'Which topics to go after: where a competitor leads and '.$client.' is weak.',
+        ],
+        'hc' => [
+            $nbHow.' The 7 topics with the most citations. Each cell is the brand\'s share of the links in that topic.',
+            'Semrush topics and prompts exports.'.$mkSrc,
+            'Which topics need content AI will link to.',
+        ],
+        'csent' => [
+            'A language model rates the tone of every brand named in a tracker answer. Each bar is positive mentions divided by rated mentions; brands no AI named are left out.',
+            $trSrc,
+            'How AIs talk about competitors compared with '.$client.'.',
+        ],
+        'sllm' => [
+            $nbHow.' Inside each AI model, each brand\'s mentions plus citations divided by all brands\'.',
+            'Semrush prompts export per brand.'.$mkSrc,
+            'Which model favours which brand.',
+        ],
+        'pages' => [
+            $client.' pages that Microsoft Copilot linked to, from Clarity\'s AI citations report. The share is the page\'s citations divided by all citations.',
+            'Microsoft Clarity export for the month, uploaded as a workbook in Data & settings.',
+            'The pages AI trusts. Keep them current and model new pages on them.',
+        ],
+        'doms' => [
+            'Every source linked in tracker answers to non-branded questions, minus the brands\' own sites. The share is out of all such links.',
+            $trSrc,
+            'The third-party sites AI relies on: targets for PR, listings and reviews.',
+        ],
+        'kpis' => [
+            'AI sessions: GA4 sessions in the AI Assistant channel. Share of site: AI sessions divided by all sessions. Conversion: AI key events per session against the whole site. AI revenue: GA4 revenue from those sessions. New users: GA4 first-user channel is an AI assistant. AI referrals: Clarity\'s count of AI-referred sessions.',
+            'GA4 Data API (live sync) and the Clarity export for the month.',
+            'Whether AI visibility turns into visits and sales. AI sessions are a floor: Google AI Overviews clicks arrive as Google organic.',
+        ],
+        'asst' => [
+            'GA4 AI sessions split by the assistant that sent them.',
+            'GA4 Data API (live sync).',
+            'Which assistants actually send visitors.',
+        ],
+        'beh' => [
+            'Clarity metrics for sessions that came from an AI referrer, next to the same metrics for the whole site.',
+            'Microsoft Clarity export for the month, filtered to AI referrers.',
+            'Whether AI visitors find what they came for. High dead clicks or quick backs point to a landing page problem.',
+        ],
+        'chan' => [
+            'GA4 default channel groups, combined the way the report compares them. Left: key events per session. Right: revenue per session in SAR.',
+            'GA4 Data API (live sync).',
+            'How valuable AI visitors are next to paid, organic and direct.',
+        ],
+    ];
+    $eyeSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    $eye = function (string $k) use ($why, $eyeSvg) {
+        if (! isset($why[$k])) {
+            return '';
+        }
+        [$how, $src, $use] = $why[$k];
+
+        return '<details class="av-eye" data-eye="'.$k.'" x-data @click.outside="$el.open = false"><summary title="How this is worked out" aria-label="How this is worked out">'.$eyeSvg.'</summary>'
+            .'<div class="av-why"><p><b>How it\'s worked out</b>'.e($how).'</p><p><b>Where it comes from</b>'.e($src).'</p><p><b>What it\'s for</b>'.e($use).'</p></div></details>';
+    };
 @endphp
 <style>
 .av {
@@ -144,6 +275,19 @@ html[data-theme="light"] .av {
 .av-g2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
 .av-mod { background: var(--panel); border: 1px solid var(--line); border-top-color: var(--line-top); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .av-mt { font-weight: 600; margin: 0; }
+.av-mh, .av-shrow { position: relative; }
+.av-mh { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.av details.av-eye { border: 0; padding: 0; background: none; border-radius: 0; flex: none; }
+.av-shrow .av-eye { margin-left: auto; align-self: center; }
+.av-eye summary { list-style: none; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); }
+.av-eye summary::-webkit-details-marker { display: none; }
+.av-eye summary:hover, .av-eye[open] summary { color: var(--ac); border-color: var(--ac); }
+.av-eye summary:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.av-why { position: absolute; left: -8px; right: -8px; top: calc(100% + 8px); z-index: 5; background: var(--panel-flat); border: 1px solid var(--line-top); border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 28px rgba(0,0,0,.28); font-size: 12.5px; line-height: 1.5; font-weight: 400; display: flex; flex-direction: column; gap: 8px; color: var(--fg); }
+.av-shrow .av-why { left: auto; right: 0; width: min(460px, 100%); }
+.av-why p { margin: 0; }
+.av-why b { display: block; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+@media print { .av-eye { display: none; } }
 .av-ms { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
 .av-vol { display: flex; flex-direction: column; gap: 14px; }
 .av-vol div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
@@ -238,7 +382,7 @@ html[data-theme="light"] .av {
     <h2 class="av-sh">Overview</h2>
     <div class="av-g4">
       <div class="av-mod">
-        <div><p class="av-mt">Volume metrics</p><p class="av-ms">{{ $client }}, all models</p></div>
+        <div class="av-mh"><div><p class="av-mt">Volume metrics</p><p class="av-ms">{{ $client }}, all models</p></div>{!! $eye('vol') !!}</div>
         <div class="av-vol">
           <div><span class="k">Impressions<small>Estimated</small></span><span class="v">{{ $V['available'] ? $int($V['volume']['imp']) : '—' }}</span></div>
           <div><span class="k">Mentions<small>Answers naming {{ $client }}</small></span><span class="v">{{ $V['available'] ? $int($V['volume']['men']) : '—' }}</span></div>
@@ -246,7 +390,7 @@ html[data-theme="light"] .av {
         </div>
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">Share of voice</p><p class="av-ms">Mentions + citations, tracked brands</p></div>
+        <div class="av-mh"><div><p class="av-mt">Share of voice</p><p class="av-ms">Mentions + citations, tracked brands</p></div>{!! $eye('sov') !!}</div>
         @if($V['available'] && $V['sov'])
           @php $meSov = collect($V['sov'])->firstWhere('key', 'b0'); @endphp
           <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r) => [$B[$r['key']]['name'], $r['sov'], $B[$r['key']]['color'], $B[$r['key']]['name'].': '.$pct($r['sov'])], $V['sov']), true, $meSov ? $pct($meSov['sov']) : null) !!}{!! $tipBox !!}</div>
@@ -254,7 +398,7 @@ html[data-theme="light"] .av {
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">Sentiment</p><p class="av-ms">Share of {{ $client }} mentions that are positive</p></div>
+        <div class="av-mh"><div><p class="av-mt">Sentiment</p><p class="av-ms">Share of {{ $client }} mentions that are positive</p></div>{!! $eye('sent') !!}</div>
         @if($TR['sentiment'])
           <p class="av-big">{{ $pct($TR['sentiment']['s'], 0) }}</p>
           <div class="av-bars">{!! $bars([['Positive', $TR['sentiment']['s']]], fn () => $int($TR['sentiment']['pos']).' of '.$int($TR['sentiment']['men']), ['abs' => true, 'fill' => 'ok', 'cls' => 'sent']) !!}</div>
@@ -265,30 +409,30 @@ html[data-theme="light"] .av {
         @endif
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">Top 5 topics</p><p class="av-ms">{{ $client }} citations + mentions</p></div>
+        <div class="av-mh"><div><p class="av-mt">Top 5 topics</p><p class="av-ms">{{ $client }} citations + mentions</p></div>{!! $eye('top5') !!}</div>
         @if($V['available'] && $V['topics'])<div class="av-bars">{!! $bars($V['topics'], $int, ['fill' => 'ac']) !!}</div>@else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">Mentions by country</p><p class="av-ms">Top 5, share of {{ $client }} mentions</p></div>
+        <div class="av-mh"><div><p class="av-mt">Mentions by country</p><p class="av-ms">Top 5, share of {{ $client }} mentions</p></div>{!! $eye('cmen') !!}</div>
         @if($V['available'] && $V['countries'])
           <div class="av-list">@foreach($V['countries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[2]) }}</span><span class="p">{{ $pct($c[3]) }}</span></div>@endforeach</div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">Citations by country</p><p class="av-ms">Same top 5, share of {{ $client }} citations</p></div>
+        <div class="av-mh"><div><p class="av-mt">Citations by country</p><p class="av-ms">Same top 5, share of {{ $client }} citations</p></div>{!! $eye('ccit') !!}</div>
         @if($V['available'] && $V['countries'])
           <div class="av-list">@foreach($V['countries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[4]) }}</span><span class="p">{{ $pct($c[5]) }}</span></div>@endforeach</div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">Mentions by LLM</p><p class="av-ms">Where {{ $client }} gets named</p></div>
+        <div class="av-mh"><div><p class="av-mt">Mentions by LLM</p><p class="av-ms">Where {{ $client }} gets named</p></div>{!! $eye('lmen') !!}</div>
         @if($V['available'] && $V['llm'])
           <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r, $i) => [$r[0], $r[1], \App\Services\AiVisibilityPartOne::SERIES[$i % 5], $r[0].': '.$pct($r[1])], $V['llm'], array_keys($V['llm'])), true) !!}{!! $tipBox !!}</div>
             <div class="av-legend">{!! $legend(array_map(fn ($r, $i) => [$r[0], $pct($r[1]), \App\Services\AiVisibilityPartOne::SERIES[$i % 5]], $V['llm'], array_keys($V['llm']))) !!}</div></div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">Citations per LLM</p><p class="av-ms">Where {{ $client }} pages get linked</p></div>
+        <div class="av-mh"><div><p class="av-mt">Citations per LLM</p><p class="av-ms">Where {{ $client }} pages get linked</p></div>{!! $eye('lcit') !!}</div>
         @if($V['available'] && $V['llm'])
           <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r, $i) => [$r[0], $r[2], \App\Services\AiVisibilityPartOne::SERIES[$i % 5], $r[0].': '.$pct($r[2])], $V['llm'], array_keys($V['llm'])), false) !!}{!! $tipBox !!}</div>
             <div class="av-legend">{!! $legend(array_map(fn ($r, $i) => [$r[0], $pct($r[2]), \App\Services\AiVisibilityPartOne::SERIES[$i % 5]], $V['llm'], array_keys($V['llm']))) !!}</div></div>
@@ -301,24 +445,24 @@ html[data-theme="light"] .av {
     <h2 class="av-sh">Market and competitors</h2>
     <div class="av-g2">
       <div class="av-mod">
-        <div><p class="av-mt">By mentions</p><p class="av-ms">Each brand's share of brand mentions, non-branded prompts only</p></div>
+        <div class="av-mh"><div><p class="av-mt">By mentions</p><p class="av-ms">Each brand's share of brand mentions, non-branded prompts only</p></div>{!! $eye('mmen') !!}</div>
         @if($mk)<div class="av-bars">{!! $bars(array_map(fn ($r) => [$B[$r[0]]['name'], $r[1], $r[0]], $mk['bm']), $pct, ['me' => fn ($r) => $r[2] === 'b0']) !!}</div>{!! $marketNote !!}@else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">By citations</p><p class="av-ms">Each brand's share of brand citations, non-branded prompts only</p></div>
+        <div class="av-mh"><div><p class="av-mt">By citations</p><p class="av-ms">Each brand's share of brand citations, non-branded prompts only</p></div>{!! $eye('mcit') !!}</div>
         @if($mk)<div class="av-bars">{!! $bars(array_map(fn ($r) => [$B[$r[0]]['name'], $r[1], $r[0]], $mk['bc']), $pct, ['me' => fn ($r) => $r[2] === 'b0']) !!}</div>{!! $marketNote !!}@else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
     </div>
     @php $cNames = $mk ? array_map(fn ($c) => $flag($c[0]).' '.$c[1], $mk['countries']) : []; @endphp
     <div class="av-mod">
-      <div><p class="av-mt">Top countries by mentions</p><p class="av-ms">Each brand's mentions in the 5 countries with the most mentions overall</p></div>
+      <div class="av-mh"><div><p class="av-mt">Top countries by mentions</p><p class="av-ms">Each brand's mentions in the 5 countries with the most mentions overall</p></div>{!! $eye('tcm') !!}</div>
       @if($mk && $mk['countries'])
         <div class="av-keys">{!! $keys($cNames) !!}</div>
         <div class="av-tw"><div class="av-chart av-wide" {!! $tip !!}>{!! $grouped($mk['brands'], $cNames, $mk['cbm'], false) !!}{!! $tipBox !!}</div></div>{!! $marketNote !!}
       @else<p class="av-note">{{ $noSem }}</p>@endif
     </div>
     <div class="av-mod">
-      <div><p class="av-mt">Top countries by citations</p><p class="av-ms">Each brand's citations in the same 5 countries</p></div>
+      <div class="av-mh"><div><p class="av-mt">Top countries by citations</p><p class="av-ms">Each brand's citations in the same 5 countries</p></div>{!! $eye('tcc') !!}</div>
       @if($mk && $mk['countries'])
         <div class="av-keys">{!! $keys($cNames) !!}</div>
         <div class="av-tw"><div class="av-chart av-wide" {!! $tip !!}>{!! $grouped($mk['brands'], $cNames, $mk['cbc'], false) !!}{!! $tipBox !!}</div></div>{!! $marketNote !!}
@@ -329,12 +473,12 @@ html[data-theme="light"] .av {
   <section class="av-sec" id="topics">
     <h2 class="av-sh">Topics</h2>
     <div class="av-mod">
-      <div><p class="av-mt">Top topics by mention</p><p class="av-ms">Each brand's share of the mentions in that topic. Outlined cell = topic leader</p></div>
+      <div class="av-mh"><div><p class="av-mt">Top topics by mention</p><p class="av-ms">Each brand's share of the mentions in that topic. Outlined cell = topic leader</p></div>{!! $eye('hm') !!}</div>
       @if($V['available'] && $V['heatM'])<div class="av-tw"><table class="av-heat"><thead>{!! $heatHead !!}</thead><tbody>{!! $heat($V['heatM']) !!}</tbody></table></div>@if($mk['missing'])<p class="av-note">— = no prompt export for that brand.</p>@endif
       @else<p class="av-note">{{ $noSem }}</p>@endif
     </div>
     <div class="av-mod">
-      <div><p class="av-mt">Top topics by citation</p><p class="av-ms">Each brand's share of the citations in that topic. Outlined cell = topic leader</p></div>
+      <div class="av-mh"><div><p class="av-mt">Top topics by citation</p><p class="av-ms">Each brand's share of the citations in that topic. Outlined cell = topic leader</p></div>{!! $eye('hc') !!}</div>
       @if($V['available'] && $V['heatC'])<div class="av-tw"><table class="av-heat"><thead>{!! $heatHead !!}</thead><tbody>{!! $heat($V['heatC']) !!}</tbody></table></div>@if($mk['missing'])<p class="av-note">— = no prompt export for that brand.</p>@endif
       @else<p class="av-note">{{ $noSem }}</p>@endif
     </div>
@@ -343,7 +487,7 @@ html[data-theme="light"] .av {
   <section class="av-sec" id="competitors">
     <h2 class="av-sh">Competitors</h2>
     <div class="av-mod">
-      <div><p class="av-mt">Competitor sentiment</p><p class="av-ms">Share of each brand's mentions that are positive. Grey = neutral or negative</p></div>
+      <div class="av-mh"><div><p class="av-mt">Competitor sentiment</p><p class="av-ms">Share of each brand's mentions that are positive. Grey = neutral or negative</p></div>{!! $eye('csent') !!}</div>
       @php $cs = $TR['brandSentiment'] ?? []; @endphp
       @if(collect($cs)->where('client', false)->isNotEmpty())
         <div class="av-bars">{!! $bars(array_map(fn ($b) => [$b['name'].' · '.$int($b['pos']).' of '.$int($b['men']), $b['s']], $cs), fn ($v) => $pct($v, 0), ['abs' => true, 'fill' => 'ok', 'cls' => 'sent', 'me' => fn ($r) => str_starts_with($r[0], $client.' · ')]) !!}</div>
@@ -353,7 +497,7 @@ html[data-theme="light"] .av {
       @endif
     </div>
     <div class="av-mod">
-      <div><p class="av-mt">Share of voice by LLM</p><p class="av-ms">Each brand's share of voice inside each model</p></div>
+      <div class="av-mh"><div><p class="av-mt">Share of voice by LLM</p><p class="av-ms">Each brand's share of voice inside each model</p></div>{!! $eye('sllm') !!}</div>
       @if($V['available'] && $V['sovLlm'])
         @php $llmNames = array_keys($V['sovLlm']); $sovByBrand = collect($mk['brands'])->mapWithKeys(fn ($k) => [$k => array_map(fn ($l) => $V['sovLlm'][$l][$k] ?? 0, $llmNames)])->all(); @endphp
         <div class="av-keys">{!! $keys($llmNames) !!}</div>
@@ -362,13 +506,13 @@ html[data-theme="light"] .av {
     </div>
     <div class="av-g2">
       <div class="av-mod">
-        <div><p class="av-mt">Top 5 pages cited for {{ $client }}</p><p class="av-ms">Own-domain pages Copilot links to (Clarity) · citations · share of brand</p></div>
+        <div class="av-mh"><div><p class="av-mt">Top 5 pages cited for {{ $client }}</p><p class="av-ms">Own-domain pages Copilot links to (Clarity) · citations · share of brand</p></div>{!! $eye('pages') !!}</div>
         @if($T['pages'])
           <div class="av-pages">@foreach($T['pages'] as $i => $p)<div class="av-pg"><span class="r">{{ $i + 1 }}</span><span class="u">{{ $p[0] }}</span><span class="c">{{ $int($p[1]) }} · {{ $pct($p[2], 0) }}</span></div>@endforeach</div>
         @else<p class="av-note">No Clarity export for {{ $av['monthLabel'] }}{{ $T['clarityLabel'] ? ' (the latest is '.$T['clarityLabel'].')' : '' }}.</p>@endif
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">Top domains cited on non-branded topics</p><p class="av-ms">Third-party sources, share of all non-brand citations</p></div>
+        <div class="av-mh"><div><p class="av-mt">Top domains cited on non-branded topics</p><p class="av-ms">Third-party sources, share of all non-brand citations</p></div>{!! $eye('doms') !!}</div>
         @if($TR['domains'])<div class="av-bars">{!! $bars($TR['domains'], $pct) !!}</div>
         @else<p class="av-note">No source list for {{ $av['monthLabel'] }} yet. Semrush exports only count sources; the domains come from the weekly prompt tracker's answers.</p>@endif
       </div>
@@ -376,7 +520,7 @@ html[data-theme="light"] .av {
   </section>
 
   <section class="av-sec" id="traffic">
-    <div class="av-shrow"><h2 class="av-sh">AI traffic and behaviour</h2>@if($T['available'])<span class="av-pill real">Real data · GA4{{ $T['clarity'] ? ' and Clarity' : '' }} · {{ $av['shortMonth'] }}</span>@else<span class="av-pill warn">No GA4 data for {{ $av['shortMonth'] }}</span>@endif</div>
+    <div class="av-shrow"><h2 class="av-sh">AI traffic and behaviour</h2>@if($T['available'])<span class="av-pill real">Real data · GA4{{ $T['clarity'] ? ' and Clarity' : '' }} · {{ $av['shortMonth'] }}</span>@else<span class="av-pill warn">No GA4 data for {{ $av['shortMonth'] }}</span>@endif{!! $eye('kpis') !!}</div>
     <div class="av-kpis">
       <div class="av-kpi"><p class="av-kl">AI sessions</p><p class="av-kv">{{ $int($T['sessions']) }}</p><p class="av-kn">GA4 · floor</p></div>
       <div class="av-kpi"><p class="av-kl">Share of site</p><p class="av-kv">{{ $pct($T['share'], 2) }}</p><p class="av-kn">of all sessions</p></div>
@@ -387,14 +531,14 @@ html[data-theme="light"] .av {
     </div>
     <div class="av-g2">
       <div class="av-mod">
-        <div><p class="av-mt">Sessions by assistant</p><p class="av-ms">Where AI visits came from</p></div>
+        <div class="av-mh"><div><p class="av-mt">Sessions by assistant</p><p class="av-ms">Where AI visits came from</p></div>{!! $eye('asst') !!}</div>
         @if($T['assistants'])
           <div class="av-bars">{!! $bars($T['assistants'], $int, ['fill' => 'ac', 'me' => fn ($r) => $r[0] === $T['assistants'][0][0]]) !!}</div>
           @if($T['silent'])<p class="av-note">{{ count($T['silent']) > 1 ? implode(', ', array_slice($T['silent'], 0, -1)).' and '.last($T['silent']) : $T['silent'][0] }} sent nothing GA4 could recognise this month.</p>@endif
         @else<p class="av-note">GA4 recorded no AI assistant sessions for {{ $av['monthLabel'] }}.</p>@endif
       </div>
       <div class="av-mod">
-        <div><p class="av-mt">On-site behaviour</p><p class="av-ms">Clarity, AI visitors only</p></div>
+        <div class="av-mh"><div><p class="av-mt">On-site behaviour</p><p class="av-ms">Clarity, AI visitors only</p></div>{!! $eye('beh') !!}</div>
         @if($T['behaviour'])
           @php $bh = $T['behaviour']; @endphp
           <div class="av-mini">
@@ -408,7 +552,7 @@ html[data-theme="light"] .av {
       </div>
     </div>
     <div class="av-mod">
-      <div><p class="av-mt">AI visitors against other channels</p><p class="av-ms">Left: key events per session. Right: revenue per session (SAR)</p></div>
+      <div class="av-mh"><div><p class="av-mt">AI visitors against other channels</p><p class="av-ms">Left: key events per session. Right: revenue per session (SAR)</p></div>{!! $eye('chan') !!}</div>
       @if($T['kev'])
         <div class="av-mini"><div class="av-bars">{!! $bars($T['kev'], $pct, ['me' => fn ($r) => $r[0] === 'AI assistants']) !!}</div><div class="av-bars">{!! $bars($T['rps'], fn ($v) => number_format($v, 2), ['me' => fn ($r) => $r[0] === 'AI assistants']) !!}</div></div>
         <p class="av-note">@if($T['aiLeads'] && ($T['keyEvents'] ?? 0) < 30)Only {{ $int($T['keyEvents']) }} key events came from AI, so treat the lead as early. @endif AI traffic is a floor: Google AI Overviews clicks arrive as Google organic.</p>
@@ -418,7 +562,7 @@ html[data-theme="light"] .av {
 
   <section class="av-sec" id="coverage">
     <div class="av-mod">
-      <div><p class="av-mt">Data coverage and tech stack</p><p class="av-ms">What each section runs on today, what feeds it, and what replaces it. Solid tag = in use now, dashed = planned</p></div>
+      <div class="av-mh"><div><p class="av-mt">Data coverage and tech stack</p><p class="av-ms">What each section runs on today, what feeds it, and what replaces it. Solid tag = in use now, dashed = planned</p></div>{!! $eye('cov') !!}</div>
       <div class="av-status">
         <div class="hd"><span>Section</span><span>Data today</span><span>Tech stack</span></div>
         @foreach($av['coverage'] as [$sec, $what, $cls, $status, $detail, $stack])
