@@ -132,6 +132,14 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertSame(['pos' => 1, 'men' => 2, 's' => 0.5], $tr['sentiment']);
         $this->assertSame([['noon.com', 2 / 3], ['amazon.sa', 1 / 3]], $tr['domains']);
         $this->assertNull(AiVisibilityPartOne::build($this->input())['tracker']['sentiment']);
+        // A month before the tracker started says when it started and which month to pick.
+        $nov = [['prompt' => 'best honey shop', 'engine' => 'chatgpt', 'run_on' => '2026-11-18', 'mentioned' => true, 'cited' => false, 'sentiment' => 'positive', 'sources' => []]];
+        $oct = AiVisibilityPartOne::build($this->input(['runs' => $nov, 'month' => '2026-10']));
+        // With no month picked, the report opens on the tracker's month while October has none.
+        $this->assertSame('2026-11', AiVisibilityPartOne::build($this->input(['runs' => $nov]))['month']);
+        $this->assertNull($oct['tracker']['sentiment']);
+        $this->assertSame(['18 Nov 2026', 'November 2026'], [$oct['tracker']['firstRun'], $oct['tracker']['firstMonth']]);
+        $this->assertStringContainsString('the tracker started on 18 Nov 2026. Choose November 2026 in the month menu', view('livewire.pages.client-dashboard.ai-report.av', ['av' => $oct])->render());
     }
 
     public function test_report_view_renders_with_and_without_data(): void

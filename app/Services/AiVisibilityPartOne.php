@@ -84,6 +84,16 @@ class AiVisibilityPartOne
         // Default to the latest complete month: the current month is still filling.
         $complete = $choices->filter(fn ($ym) => $ym < $today->format('Y-m'));
         $ym = $in['month'] && $choices->contains($in['month']) ? $in['month'] : ($complete->last() ?? $choices->last() ?? $today->copy()->subMonth()->format('Y-m'));
+        // Until the tracker has a complete month, open on the latest month that has its answers,
+        // so sentiment and the visibility sections are not empty by default.
+        if (! $in['month']) {
+            $trackerMonths = collect($in['runs'] ?? [])->reject(fn ($r) => AiEngineClient::simulated($r['engine']))
+                ->map(fn ($r) => substr($r['run_on'], 0, 7))->unique();
+            if ($trackerMonths->isNotEmpty() && ! $trackerMonths->contains($ym)) {
+                $latest = $trackerMonths->filter(fn ($m) => $choices->contains($m))->max();
+                $ym = $latest && $latest > $ym ? $latest : $ym;
+            }
+        }
 
         $brands = self::brands($in);
         $sem = self::semrushFor($in['semrush'] ?? [], $ym, $brands);
@@ -384,6 +394,7 @@ class AiVisibilityPartOne
     /** Sentiment and third-party sources from the weekly prompt tracker (real AI answers). */
     private static function tracker(array $runs, string $ym, array $brands, callable $nonBranded): array
     {
+        $first = collect($runs)->reject(fn ($r) => AiEngineClient::simulated($r['engine']))->min('run_on');
         $runs = collect($runs)->filter(fn ($r) => str_starts_with($r['run_on'], $ym) && ! AiEngineClient::simulated($r['engine']));
         $named = $runs->where('mentioned', true)->filter(fn ($r) => $r['sentiment']);
         $own = collect($brands)->pluck('domain')->filter()->all();
@@ -416,6 +427,9 @@ class AiVisibilityPartOne
 
         return [
             'answers' => $runs->count(),
+            // When the month has no answers: when the tracker started, and the first month that has them.
+            'firstRun' => $first ? Carbon::parse($first)->format('j M Y') : null,
+            'firstMonth' => $first ? Carbon::parse($first)->format('F Y') : null,
             'brandSentiment' => $brandTone,
             'sentiment' => $named->isNotEmpty() ? ['pos' => $named->where('sentiment', 'positive')->count(), 'men' => $named->count(), 's' => $named->where('sentiment', 'positive')->count() / $named->count()] : null,
             'domains' => $domains->take(10)->map(fn ($n, $d) => [$d, $n / $dTotal])->values()->all(),
