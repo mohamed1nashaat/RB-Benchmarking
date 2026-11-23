@@ -506,6 +506,10 @@ class AiVisibilityPartOne
             'newUsers' => $tables['ai_new_users_monthly'][$ym] ?? null,
             'referrals' => $clarityOn ? ($clarity['summary']['AI-referred sessions (Clarity)'] ?? null) : null,
             'assistants' => $assistants->map(fn ($n, $a) => [$a, (int) $n])->values()->all(),
+            // What each assistant brought in this month: [name, sessions, key events, revenue], most revenue first.
+            'assistantValue' => collect($tables['ai_source_value_monthly'][$ym] ?? [])
+                ->map(fn ($v, $name) => [$name, (int) $v[0], (int) $v[1], (float) $v[2]])
+                ->sortBy([[3, 'desc'], [1, 'desc']])->values()->all(),
             'countries' => $countries,
             'countrySessions' => $byCountry->isNotEmpty() ? (int) $byCountry->sum(fn ($c) => $c[0]) : null,
             'assistantTop' => $assistantTop,

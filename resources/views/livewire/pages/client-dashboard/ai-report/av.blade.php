@@ -229,9 +229,9 @@
             'Whether AI visibility turns into visits and sales. AI sessions are a floor: Google AI Overviews clicks arrive as Google organic.',
         ],
         'asst' => [
-            'GA4 AI sessions split by the assistant that sent them.',
+            'GA4 AI sessions split by the assistant that sent them, with the key events (purchases) and purchase revenue those visits produced in the month. Revenue is counted on the session that bought.',
             'GA4 Data API (live sync).',
-            'Which assistants actually send visitors.',
+            'Which assistants actually send visitors and money. A floor: Google AI Overviews clicks arrive as Google organic, so Google\'s AI is not in this list.',
         ],
         'beh' => [
             'Clarity metrics for sessions that came from an AI referrer, next to the same metrics for the whole site.',
@@ -546,9 +546,12 @@ html[data-theme="light"] .av {
     </div>
     <div class="av-g2">
       <div class="av-mod">
-        <div class="av-mh"><div><p class="av-mt">Sessions by assistant</p><p class="av-ms">Where AI visits came from</p></div>{!! $eye('asst') !!}</div>
+        <div class="av-mh"><div><p class="av-mt">Sessions by assistant</p><p class="av-ms">Where AI visits came from, and what each brought in</p></div>{!! $eye('asst') !!}</div>
         @if($T['assistants'])
           <div class="av-bars">{!! $bars($T['assistants'], $int, ['fill' => 'ac', 'me' => fn ($r) => $r[0] === $T['assistants'][0][0]]) !!}</div>
+          @if($T['assistantValue'])
+            <div class="av-list">@foreach($T['assistantValue'] as [$name, $sess, $kev, $rev])<div class="av-li" style="grid-template-columns:1fr auto auto"><span>{{ $name }}</span><span class="n">{{ $int($kev) }} key event{{ $kev === 1 ? '' : 's' }}</span><span class="p">SAR {{ $int($rev) }}</span></div>@endforeach</div>
+          @endif
           @if($T['silent'])<p class="av-note">{{ count($T['silent']) > 1 ? implode(', ', array_slice($T['silent'], 0, -1)).' and '.last($T['silent']) : $T['silent'][0] }} sent nothing GA4 could recognise this month.</p>@endif
         @else<p class="av-note">GA4 recorded no AI assistant sessions for {{ $av['monthLabel'] }}.</p>@endif
       </div>
