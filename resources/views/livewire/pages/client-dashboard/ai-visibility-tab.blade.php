@@ -1,4 +1,9 @@
-@if($activeTabIndex === 3)
+@if($activeTabIndex === 3 || $activeTabIndex === 4)
+@php
+    // Tab 4 (Semrush AI Visibility) shows the same report from Semrush only: no settings or comparison page.
+    $avSemrushTab = $activeTabIndex === 4;
+    $avSection = $avSemrushTab ? 'overview' : $aiVisibilitySection;
+@endphp
 @php
     $allMonths = collect($aiMonths ?? []);
     $months = $aiPeriodMonths > 0 ? $allMonths->take(-$aiPeriodMonths) : $allMonths;
@@ -55,7 +60,7 @@
 @endphp
 <div class="ai-workspace" data-testid="ai-visibility-workspace">
     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px">
-        @if($aiVisibilitySection === 'settings')
+        @if($avSection === 'settings')
             <button type="button" wire:click="setAiVisibilitySection('overview')" class="btn-secondary">Back to report</button>
         @else
             {{-- Period: one field. Opens quick periods, "last N days" (like Shopify) and custom dates. --}}
@@ -96,7 +101,8 @@
                     </div>
                 </div>
             </div>
-            @if($aiVisibilitySection === 'semrush')
+            @if($avSemrushTab)
+            @elseif($avSection === 'semrush')
                 <button type="button" wire:click="setAiVisibilitySection('overview')" class="btn-secondary">Back to report</button>
             @else
                 <button type="button" wire:click="setAiVisibilitySection('semrush')" class="btn-secondary" data-testid="ai-compare-semrush">Compare with Semrush</button>
@@ -105,7 +111,7 @@
         @endif
     </div>
 
-    @if($aiVisibilitySection === 'settings')
+    @if($avSection === 'settings')
         <div class="space-y-6 mt-6" data-ai-section="settings">
             @include('livewire.pages.client-dashboard.ai-data-settings')
             <div>@include('livewire.pages.client-dashboard.ai-competitors')</div>
@@ -122,7 +128,13 @@
                 </div>
             </div>
         </div>
-    @elseif($aiVisibilitySection === 'semrush' && ($aiCompare ?? null))
+    @elseif($avSemrushTab)
+        @if($aiSemrush ?? null)
+        <div wire:key="avs-{{ $aiSemrush['month'] }}" data-ai-section="semrush-report">
+            @include('livewire.pages.client-dashboard.ai-report.av', ['av' => $aiSemrush, 'avTitle' => 'Semrush AI Visibility Report'])
+        </div>
+        @endif
+    @elseif($avSection === 'semrush' && ($aiCompare ?? null))
         <div wire:key="avc-{{ $aiCompare['from'] }}-{{ $aiCompare['to'] }}" data-ai-section="semrush">
             @include('livewire.pages.client-dashboard.ai-report.semrush-compare', ['cmp' => $aiCompare])
         </div>

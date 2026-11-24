@@ -1,5 +1,6 @@
 {{-- AI Visibility Report, Part 1. Structure follows the agreed alshifa-ai-visibility-report.html; data from App\Services\AiVisibilityPartOne. --}}
 @php
+    $semOnly = ($av['source'] ?? null) === 'semrush';
     $V = $av['visibility'];
     $T = $av['traffic'];
     $TR = $av['tracker'];
@@ -259,7 +260,7 @@
 <div class="av" data-testid="ai-visibility-report">
   <header class="av-top">
     <div>
-      <h1 class="av-title">AI Visibility Report · {{ $client }}</h1>
+      <h1 class="av-title">{{ $avTitle ?? 'AI Visibility Report' }} · {{ $client }}</h1>
       <p class="av-sub">Part 1: AI visibility, market and competitors · {{ $av['monthLabel'] }}@if($V['available']) · {{ number_format($V['nonBrandedPrompts']) }} non-branded questions, {{ $V['models'] }} AI sources, {{ $isTrk ? 'tracker runs '.implode(', ', $V['runDates']) : 'Semrush capture '.$V['captured'] }}@endif</p>
     </div>
     <span class="av-pill {{ $V['available'] && $T['available'] ? 'real' : 'warn' }}">Visibility: {{ ! $V['available'] ? 'no answers' : ($isTrk ? 'weekly tracker' : 'Semrush '.$V['captured']) }}{{ $G ? ' · Search Console' : '' }} · Traffic: {{ $T['available'] ? 'GA4 live sync' : 'no data' }}</span>
@@ -292,7 +293,7 @@
           <p class="av-note">Green is positive. The grey remainder is neutral or negative.</p>
         @else
           <p class="av-big">—</p>
-          <p class="av-note">No sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}</p>
+          <p class="av-note">@if($semOnly)Semrush exports carry no sentiment. See the AI Visibility tab, where it comes from the weekly tracker's answers.@else No sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}@endif</p>
         @endif
       </div>
       <div class="av-mod">
@@ -380,7 +381,7 @@
         <div class="av-bars">{!! $bars(array_map(fn ($b) => [$b['name'].' · '.$int($b['pos']).' of '.$int($b['men']), $b['s']], $cs), fn ($v) => $pct($v, 0), ['abs' => true, 'fill' => 'ok', 'cls' => 'sent', 'me' => fn ($r) => str_starts_with($r[0], $client.' · ')]) !!}</div>
         <p class="av-note">Positive mentions out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
       @else
-        <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}</p>
+        <p class="av-note">@if($semOnly)Semrush exports carry no sentiment. See the AI Visibility tab, where it comes from the weekly tracker's answers.@else No competitor sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}@endif</p>
       @endif
     </div>
     <div class="av-mod">
@@ -411,7 +412,7 @@
           <div x-show="b === '{{ $k }}'" @if($k !== 'b0') style="display:none" @endif data-pages="{{ $k }}">
             @if($x['pages'])
               <div class="av-pages">@foreach($x['pages'] as $i => $p)<div class="av-pg"><span class="r">{{ $i + 1 }}</span><span class="u">{{ $p[0] }}</span><span class="c">{{ $int($p[1]) }} · {{ $pct($p[2], 0) }}</span></div>@endforeach</div>
-              @if($x['clarity'])<p class="av-note">From Clarity (Copilot only): no tracker answer linked to {{ $client }}'s site in {{ $av['monthLabel'] }}.</p>@endif
+              @if($x['clarity'])<p class="av-note">From Clarity (Copilot only): {{ $semOnly ? 'Semrush exports count cited pages but do not list them.' : 'no tracker answer linked to '.$client.'\'s site in '.$av['monthLabel'].'.' }}</p>@endif
             @else<p class="av-note">No tracker answer linked to {{ $x['name'] }}'s site in {{ $av['monthLabel'] }}.</p>@endif
           </div>
         @empty
@@ -421,7 +422,7 @@
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Top domains cited on non-branded topics</p><p class="av-ms">Third-party sources, share of all non-brand citations</p></div>{!! $eye('doms') !!}</div>
         @if($TR['domains'])<div class="av-bars">{!! $bars($TR['domains'], $pct) !!}</div>
-        @else<p class="av-note">No source list for {{ $av['monthLabel'] }}. The domains come from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see them.' : ', and none are stored yet.' }}</p>@endif
+        @else<p class="av-note">@if($semOnly)Semrush exports count sources but do not list them. See the AI Visibility tab, where the domains come from the weekly tracker's answers.@else No source list for {{ $av['monthLabel'] }}. The domains come from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see them.' : ', and none are stored yet.' }}@endif</p>@endif
       </div>
     </div>
   </section>
