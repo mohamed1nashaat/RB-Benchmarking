@@ -35,6 +35,8 @@ html[data-theme="light"] .av {
 .av-mt { font-weight: 600; margin: 0; }
 .av-mh, .av-shrow { position: relative; }
 .av-mh { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.av-mh select { margin-left: auto; font: inherit; font-size: 12px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-flat); color: var(--fg); max-width: 50%; }
+@media (max-width: 480px) { .av-mh:has(select) { flex-wrap: wrap; } .av-mh:has(select) > div { flex: 1 1 0; } .av-mh select { order: 3; flex: 1 0 100%; max-width: 100%; margin-left: 0; } }
 .av details.av-eye { border: 0; padding: 0; background: none; border-radius: 0; flex: none; }
 .av-shrow .av-eye { margin-left: auto; align-self: center; }
 .av-eye summary { list-style: none; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); }

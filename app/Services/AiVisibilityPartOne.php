@@ -654,6 +654,19 @@ class AiVisibilityPartOne
             ->countBy()->sortDesc();
         $dTotal = max(1, $domains->sum());
 
+        // Each brand's own pages that answers link to: one count per answer and page, top 5 per brand.
+        $pages = collect($brands)->filter(fn ($b) => $b['domain'])->mapWithKeys(function ($b) use ($runs) {
+            $links = $runs->flatMap(fn ($r) => collect($r['sources'] ?? [])
+                ->filter(fn ($x) => AnswerAnalyzer::sameSite((string) ($x['domain'] ?? parse_url((string) ($x['url'] ?? ''), PHP_URL_HOST) ?? ''), $b['domain']))
+                ->map(fn ($x) => self::pageKey((string) ($x['url'] ?? '')))->filter()
+                ->unique(fn ($u) => self::pageGroup($u))->values());
+            // The same article under different slugs counts once; it is shown by its most linked address.
+            $hits = $links->groupBy(fn ($u) => self::pageGroup($u))->map(fn ($g) => [$g->countBy()->sortDesc()->keys()->first(), $g->count()])->sortByDesc(1);
+            $total = max(1, $links->count());
+
+            return [$b['key'] => ['total' => $links->count(), 'pages' => $hits->take(5)->map(fn ($h) => [$h[0], $h[1], $h[1] / $total])->values()->all()]];
+        })->all();
+
         // Tone per brand: every rated mention of the client or a competitor this month.
         $tones = [];
         foreach ($runs as $r) {
@@ -683,7 +696,26 @@ class AiVisibilityPartOne
             'brandSentiment' => $brandTone,
             'sentiment' => $named->isNotEmpty() ? ['pos' => $named->where('sentiment', 'positive')->count(), 'men' => $named->count(), 's' => $named->where('sentiment', 'positive')->count() / $named->count()] : null,
             'domains' => $domains->take(10)->map(fn ($n, $d) => [$d, $n / $dTotal])->values()->all(),
+            'pages' => $pages,
         ];
+    }
+
+    /** A cited page as host + path: no scheme, www, query (utm tags), fragment or trailing slash. */
+    public static function pageKey(string $url): ?string
+    {
+        $host = parse_url($url, PHP_URL_HOST);
+        if (! $host) {
+            return null;
+        }
+        $path = rtrim(str_replace(' ', '-', rawurldecode((string) parse_url($url, PHP_URL_PATH))), '/');
+
+        return preg_replace('/^www\./', '', strtolower($host)).$path;
+    }
+
+    /** Store blogs (Salla) put the article id last, after a slug that varies: /ar/blog/<slug>/a-123 is one page whatever the slug. */
+    private static function pageGroup(string $page): string
+    {
+        return preg_replace('#/blog/[^/]*/(a-\d+)$#u', '/blog/*/$1', $page);
     }
 
     /** GA4 and Clarity numbers for the month. */
@@ -795,6 +827,7 @@ class AiVisibilityPartOne
         $t = $d['traffic'];
         $tr = $d['tracker'];
         $isTrk = ($v['source'] ?? null) === 'tracker';
+        $trPages = collect($tr['pages'] ?? [])->sum('total') > 0;
         $real = array_filter($engines, fn ($e) => ! AiEngineClient::simulated($e));
         $trackerName = 'Weekly AI question tracker'.($real ? ' ('.count($real).' AI sources)' : '');
         $trackerTag = [$trackerName, $tr['answers'] > 0];
@@ -825,10 +858,11 @@ class AiVisibilityPartOne
                 $isTrk ? 'Topic labels come from the tracked questions; most hold one question each until the new question list groups them.' : 'Uses the Semrush topic names: the 7 topics with the most non-branded mentions or citations.',
                 $stack(array_merge([$trackerTag], $retire, [['Topic groups on the new question list', false], 'MySQL']))],
             ['Competitors', 'Sentiment, share of voice by AI source, pages, domains',
-                ! $v['available'] ? 'no' : ($tr['sentiment'] && $tr['domains'] && $t['pages'] ? 'ok' : 'part'),
+                ! $v['available'] ? 'no' : ($tr['sentiment'] && $tr['domains'] && ($trPages || $t['pages']) ? 'ok' : 'part'),
                 $status,
-                trim(($tr['answers'] ? '' : 'Competitor sentiment and third-party domains need tracker answers. ').($t['pages'] ? 'Cited pages come from Clarity (Copilot).' : 'Cited pages need the Clarity export for this month.')),
-                $stack(array_merge([$trackerTag], $retire, ['Microsoft Clarity (workbook upload)', 'MySQL']))],
+                trim(($tr['answers'] ? '' : 'Competitor sentiment, cited pages and third-party domains need tracker answers. ')
+                    .($trPages ? 'Cited pages come from the links in tracker answers, for every brand.' : ($t['pages'] ? 'Cited pages come from Clarity (Copilot), '.$d['client'].' only.' : 'No cited pages: no links in tracker answers and no Clarity export.'))),
+                $stack(array_merge([$trackerTag], $retire, $trPages ? [] : ['Microsoft Clarity (workbook upload)'], ['MySQL']))],
             ['AI traffic', 'GA4 sessions, conversion, revenue, new users',
                 $t['available'] ? 'ok' : 'no',
                 $t['available'] ? 'Real · '.$d['monthLabel'] : 'No GA4 data for this month',
