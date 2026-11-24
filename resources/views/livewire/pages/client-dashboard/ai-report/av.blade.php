@@ -450,6 +450,8 @@
       <div class="av-kpi"><p class="av-kl">Share of site</p><p class="av-kv">{{ $pct($T['share'], 2) }}</p><p class="av-kn">of all sessions</p></div>
       <div class="av-kpi"><p class="av-kl">Conversion vs site</p><p class="av-kv">{{ $T['lift'] !== null ? number_format($T['lift'], 1).'×' : '—' }}</p><p class="av-kn">{{ $pct($T['aiRate']) }} vs {{ $pct($T['siteRate']) }} site</p></div>
       <div class="av-kpi"><p class="av-kl">AI revenue</p><p class="av-kv">{{ $T['revenue'] !== null ? 'SAR '.$int($T['revenue']) : '—' }}</p><p class="av-kn">internal only</p></div>
+      <div class="av-kpi"><p class="av-kl">AI purchases</p><p class="av-kv">{{ $int($T['purchases'] ?? null) }}</p><p class="av-kn">{{ ($T['sitePurchases'] ?? null) ? 'GA4 purchase events · '.$pct(($T['purchases'] ?? 0) / $T['sitePurchases'], 1).' of site' : 'GA4 purchase events' }}</p></div>
+      <div class="av-kpi"><p class="av-kl">AI AOV</p><p class="av-kv">{{ ($T['aov'] ?? null) !== null ? 'SAR '.$int($T['aov']) : '—' }}</p><p class="av-kn">{{ ($T['siteAov'] ?? null) !== null ? 'vs SAR '.$int($T['siteAov']).' site' : 'Average order value' }}</p></div>
       <div class="av-kpi"><p class="av-kl">New users from AI</p><p class="av-kv">{{ $int($T['newUsers']) }}</p><p class="av-kn">GA4 first-user channel</p></div>
       <div class="av-kpi"><p class="av-kl">AI referrals</p><p class="av-kv">{{ $int($T['referrals']) }}</p><p class="av-kn">{{ $T['clarity'] ? 'Clarity · never added to GA4' : 'Clarity · not captured' }}</p></div>
     </div>
