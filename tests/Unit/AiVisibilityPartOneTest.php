@@ -242,7 +242,7 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertStringContainsString('Google AI, Search Console · 1 Nov to 4 Nov', $html);
     }
 
-    public function test_country_boxes_show_real_ai_visitors_by_country(): void
+    public function test_ga4_ai_visitors_by_country_are_computed_and_the_overview_keeps_the_agreed_country_boxes(): void
     {
         $t = AiVisibilityPartOne::build($this->input())['traffic'];
 
@@ -257,13 +257,13 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertSame('23 Nov', AiVisibilityPartOne::build($part)['traffic']['through']);
         $this->assertSame(['assistant' => 'ChatGPT', 'country' => 'Saudi Arabia', 'share' => 70 / 90, 'sessions' => 90], $t['assistantTop'][0]);
 
+        // The overview keeps the agreed boxes: mentions and citations by the country the question was asked from.
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input())])->render();
-        $this->assertStringContainsString('AI visitors by country', $html);
-        $this->assertStringContainsString('ChatGPT (90 visits): Saudi Arabia 78%', $html);
-        $this->assertStringContainsString('SAR 2,000', $html);
-        $this->assertStringContainsString('Only 4 key events from AI visitors this month', $html);
-        $nov = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input(['month' => '2026-11']))])->render();
-        $this->assertStringContainsString('No AI visits by country for November 2026 yet', $nov);
+        $this->assertStringContainsString('>Mentions by country</p>', $html);
+        $this->assertStringContainsString('>Citations by country</p>', $html);
+        $this->assertStringNotContainsString('>AI visitors by country</p>', $html);
+        $this->assertStringNotContainsString('>AI key events by country</p>', $html);
+        $this->assertStringContainsString('SAR 2,000', $html);   // Sessions by assistant still shows what each one brought in
     }
 
     public function test_any_date_range_totals_daily_ga4_tracker_answers_and_google_ai_impressions(): void
