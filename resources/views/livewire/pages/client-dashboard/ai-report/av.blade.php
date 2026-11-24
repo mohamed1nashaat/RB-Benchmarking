@@ -214,9 +214,9 @@
             'Which model favours which brand.',
         ],
         'pages' => [
-            $client.' pages that Microsoft Copilot linked to, from Clarity\'s AI citations report. The share is the page\'s citations divided by all citations.',
-            'Microsoft Clarity export for the month, uploaded as a workbook in Data & settings.',
-            'The pages AI trusts. Keep them current and model new pages on them.',
+            'Pages on the chosen brand\'s own site that tracker answers link to, counted once per answer (the same article under different addresses counts once). The share is the page\'s links divided by all links to that brand\'s site. Pick the brand in the menu.',
+            'Weekly AI question tracker: the links each AI gave in its answers in '.$av['monthLabel'].'. For '.$client.', Microsoft Clarity\'s Copilot citations fill in only when the tracker has no links.',
+            'The pages AI trusts, for '.$client.' and each competitor. Keep '.$client.'\'s current, and look at the competitor pages AI prefers when planning new ones.',
         ],
         'doms' => [
             'Every source linked in tracker answers to non-branded questions, minus the brands\' own sites. The share is out of all such links.',
@@ -392,11 +392,31 @@
       @else<p class="av-note">{{ $noSem }}</p>@endif
     </div>
     <div class="av-g2">
-      <div class="av-mod">
-        <div class="av-mh"><div><p class="av-mt">Top 5 pages cited for {{ $client }}</p><p class="av-ms">Own-domain pages the AI links to · citations · share of brand</p></div>{!! $eye('pages') !!}</div>
-        @if($T['pages'])
-          <div class="av-pages">@foreach($T['pages'] as $i => $p)<div class="av-pg"><span class="r">{{ $i + 1 }}</span><span class="u">{{ $p[0] }}</span><span class="c">{{ $int($p[1]) }} · {{ $pct($p[2], 0) }}</span></div>@endforeach</div>
-        @else<p class="av-note">No Clarity export for {{ $av['monthLabel'] }}{{ $T['clarityLabel'] ? ' (the latest is '.$T['clarityLabel'].')' : '' }}.</p>@endif
+      @php
+          // Each brand's own pages linked in tracker answers. Clarity (Copilot) fills in for the client only when the tracker has none.
+          $pgList = collect($av['brands'])->filter(fn ($b) => isset($TR['pages'][$b['key']]))->mapWithKeys(function ($b) use ($TR, $T) {
+              $p = $TR['pages'][$b['key']]['pages'];
+              $clar = $b['client'] && ! $p && $T['pages'];
+
+              return [$b['key'] => ['name' => $b['name'], 'pages' => $clar ? $T['pages'] : $p, 'clarity' => $clar]];
+          });
+          if ($pgList->isEmpty() && $T['pages']) {
+              $pgList = collect(['b0' => ['name' => $client, 'pages' => $T['pages'], 'clarity' => true]]);
+          }
+      @endphp
+      <div class="av-mod" x-data="{ b: 'b0', n: {{ \Illuminate\Support\Js::from($pgList->map(fn ($x) => $x['name'])) }} }">
+        <div class="av-mh"><div><p class="av-mt">Top 5 pages cited for <span x-text="n[b]">{{ $client }}</span></p><p class="av-ms">Own-domain pages the AI links to · citations · share of brand</p></div>
+          @if($pgList->count() > 1)<select x-model="b" aria-label="Brand" data-testid="pages-brand">@foreach($pgList as $k => $x)<option value="{{ $k }}">{{ $x['name'] }}</option>@endforeach</select>@endif{!! $eye('pages') !!}</div>
+        @forelse($pgList as $k => $x)
+          <div x-show="b === '{{ $k }}'" @if($k !== 'b0') style="display:none" @endif data-pages="{{ $k }}">
+            @if($x['pages'])
+              <div class="av-pages">@foreach($x['pages'] as $i => $p)<div class="av-pg"><span class="r">{{ $i + 1 }}</span><span class="u">{{ $p[0] }}</span><span class="c">{{ $int($p[1]) }} · {{ $pct($p[2], 0) }}</span></div>@endforeach</div>
+              @if($x['clarity'])<p class="av-note">From Clarity (Copilot only): no tracker answer linked to {{ $client }}'s site in {{ $av['monthLabel'] }}.</p>@endif
+            @else<p class="av-note">No tracker answer linked to {{ $x['name'] }}'s site in {{ $av['monthLabel'] }}.</p>@endif
+          </div>
+        @empty
+          <p class="av-note">No links to any brand's site in tracker answers for {{ $av['monthLabel'] }}{{ $T['clarityLabel'] ? ', and no Clarity export (the latest is '.$T['clarityLabel'].')' : '' }}.</p>
+        @endforelse
       </div>
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Top domains cited on non-branded topics</p><p class="av-ms">Third-party sources, share of all non-brand citations</p></div>{!! $eye('doms') !!}</div>
@@ -473,7 +493,7 @@
       <li><b>Sentiment</b>: positive mentions divided by all mentions of that brand, from the weekly prompt tracker's answers.</li>
       <li><b>Impressions</b>: how often Google showed {{ $client }}'s site in AI Overviews and AI Mode, from Search Console (observed). Other AI assistants publish no impression counts. Only when a month has no Search Console numbers does the report fall back to Semrush's estimate.</li>
       <li><b>Country</b>: the location the question was asked from, not where a reader sits. The report lists the top 5 by mentions.</li>
-      <li><b>AI traffic and behaviour is real data</b> from {{ $client }}'s GA4 (live sync) and the Clarity export filtered to AI visitors. AI sessions are a floor: Google AI Overviews clicks arrive as Google organic, and some assistants send no referrer. Top cited pages come from Clarity, which reports Copilot citations.</li>
+      <li><b>AI traffic and behaviour is real data</b> from {{ $client }}'s GA4 (live sync) and the Clarity export filtered to AI visitors. AI sessions are a floor: Google AI Overviews clicks arrive as Google organic, and some assistants send no referrer. Top cited pages are, for each brand, the pages on its own site that tracker answers link to; Clarity's Copilot citations fill in for {{ $client }} only when the tracker has none.</li>
       <li>{{ $isTrk ? 'Topics are the tracked questions\' topic labels.' : 'Topics are Semrush\'s topic names.' }} Every market number counts only non-branded questions (no tracked brand name, in any spelling, in the prompt or its topic): each brand's mentions and citations are counted inside those answers.</li>
     </ul>
   </details>

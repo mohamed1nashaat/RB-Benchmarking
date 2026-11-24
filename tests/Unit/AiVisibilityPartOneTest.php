@@ -194,6 +194,39 @@ class AiVisibilityPartOneTest extends TestCase
             'brands' => [['name' => 'Brand', 'client' => true, 'rank' => $me ? 1 : null, 'cited' => $meCited], ['name' => 'Rival', 'client' => false] + $rival, ['name' => 'Quiet', 'client' => false, 'rank' => null, 'cited' => false]]];
     }
 
+    public function test_top_pages_cited_are_worked_out_for_each_brand_from_tracker_links(): void
+    {
+        $src = fn (string $url) => ['url' => $url, 'domain' => parse_url($url, PHP_URL_HOST), 'title' => ''];
+        $run = fn (array $sources, string $day = '2026-11-23') => ['sources' => $sources] + $this->trackerRun('best honey shop', 'chatgpt', 'sa', 'Honey shops', true, true, ['rank' => 1, 'cited' => true], $day);
+        $runs = [
+            // The same article under two slugs and a tracking tag counts once per answer.
+            $run([$src('https://store.brand.com/ar/blog/عسل-السدر/a-12?utm_source=openai'), $src('https://store.brand.com/ar/blog/-/a-12'), $src('https://www.rival.com/products/sidr/')]),
+            $run([$src('https://store.brand.com/ar/blog/عسل-السدر/a-12'), $src('https://store.brand.com/en'), $src('https://rival.com/products/sidr'), $src('https://wikipedia.org/wiki/Honey')]),
+            $run([$src('https://rival.com/')]),
+            // Outside the period: not counted.
+            $run([$src('https://quiet.com/old')], '2026-10-06'),
+        ];
+        $av = AiVisibilityPartOne::build($this->input(['runs' => $runs, 'from' => '2026-11-01', 'to' => '2026-11-30']));
+        $p = $av['tracker']['pages'];
+
+        $this->assertSame(3, $p['b0']['total']);
+        $this->assertEquals([['store.brand.com/ar/blog/عسل-السدر/a-12', 2, 2 / 3], ['store.brand.com/en', 1, 1 / 3]], $p['b0']['pages']);
+        $this->assertEquals([['rival.com/products/sidr', 2, 2 / 3], ['rival.com', 1, 1 / 3]], $p['b1']['pages']);
+        $this->assertSame(['total' => 0, 'pages' => []], $p['b2']);
+
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
+        $this->assertStringContainsString('>Top 5 pages cited for <span x-text="n[b]">Brand</span></p>', $html);
+        $this->assertStringContainsString('<option value="b1">Rival</option>', $html);
+        $this->assertStringContainsString('rival.com/products/sidr', $html);
+        $this->assertStringContainsString('No tracker answer linked to Quiet\'s site', html_entity_decode($html, ENT_QUOTES));
+        $this->assertStringContainsString('Cited pages come from the links in tracker answers, for every brand.', $html);
+
+        // No tracker links at all: the client falls back to Clarity (Copilot).
+        $old = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input())])->render();
+        $this->assertStringContainsString('store.brand.com/en', $old);
+        $this->assertStringContainsString('From Clarity (Copilot only)', $old);
+    }
+
     public function test_semrush_comparison_checks_the_same_question_on_the_same_ai_and_country(): void
     {
         $runs = [
