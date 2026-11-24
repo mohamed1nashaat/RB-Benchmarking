@@ -130,17 +130,21 @@ class AiVisibilityPartOne
         ];
 
         // The weekly tracker replaces Semrush wherever it has answers for the month; Semrush only fills older months.
-        $trk = self::trackerVisibility($in['runs'] ?? [], $inPeriod, $brands, $nonBranded);
+        // The Semrush AI Visibility tab ('source' => 'semrush') shows the same report from Semrush alone.
+        $semrushOnly = ($in['source'] ?? null) === 'semrush';
+        $out['source'] = $semrushOnly ? 'semrush' : 'report';
+        $runs = $semrushOnly ? [] : ($in['runs'] ?? []);
+        $trk = self::trackerVisibility($runs, $inPeriod, $brands, $nonBranded);
         $vis = $trk['available'] ? $trk : ['source' => 'semrush'] + self::visibility($sem, $brands, $nonBranded);
         // Impressions: observed Search Console numbers beat the Semrush estimate whenever they exist.
-        $gsc = $range ? self::gscAiRange($in['tables']['gsc_daily'] ?? [], $range['from'], $range['to'])
-            : self::gscAi($months->get($ym) ?? [], $in['tables']['gsc_daily'] ?? [], $ym);
+        $gsc = $semrushOnly ? null : ($range ? self::gscAiRange($in['tables']['gsc_daily'] ?? [], $range['from'], $range['to'])
+            : self::gscAi($months->get($ym) ?? [], $in['tables']['gsc_daily'] ?? [], $ym));
         if ($vis['available'] || $gsc) {
             $vis['volume'] = ['imp' => $gsc['imp'] ?? ($vis['volume']['imp'] ?? null), 'impSource' => $gsc ? 'gsc' : (($vis['volume']['imp'] ?? null) !== null ? 'semrush' : null), 'gsc' => $gsc]
                 + ($vis['volume'] ?? ['men' => null, 'cit' => null]);
         }
         $out['visibility'] = $vis;
-        $out['tracker'] = self::tracker($in['runs'] ?? [], $inPeriod, $brands, $nonBranded);
+        $out['tracker'] = self::tracker($runs, $inPeriod, $brands, $nonBranded);
         if ($range) {
             [$m, $tables] = self::rangeTraffic($in['tables'] ?? [], $range['from'], $range['to']);
             $out['traffic'] = self::traffic($m, $tables, '__range', $in['siteHost'] ?? null, $range);
