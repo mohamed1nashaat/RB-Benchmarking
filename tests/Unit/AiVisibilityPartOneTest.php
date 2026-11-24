@@ -382,6 +382,26 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertStringContainsString('40.0% of site', $html);
     }
 
+    public function test_channel_table_ranks_value_per_visit_and_benchmarks_the_site(): void
+    {
+        $in = $this->input(['month' => '2026-10']);
+        $in['tables']['purchases_monthly'] = ['2026-10' => ['AI Assistant' => [4, 2000.0], 'Paid Search' => [30, 9000.0], 'Paid Social' => [60, 20000.0], 'Referral' => [1, 100.0]]];
+        $av = AiVisibilityPartOne::build($in);
+        $rows = $av['traffic']['channelRows'];
+
+        $this->assertSame(['AI assistants', 'Google Ads', 'Paid social and other paid', 'Everything else', 'Whole site'], array_column($rows, 'label'));
+        $this->assertSame(['Paid Search'], $rows[1]['members']);
+        $this->assertEqualsWithDelta(10.0, $rows[0]['rpv'], 1e-9);
+        $this->assertEqualsWithDelta(500.0, $rows[0]['aov'], 1e-9);
+        $this->assertSame(10000, $rows[4]['sessions']);
+        $this->assertEqualsWithDelta(0.02, $rows[4]['rate'], 1e-9);
+
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
+        $this->assertStringContainsString('above the site on both', $html);
+        $this->assertStringContainsString('Revenue per visit', $html);
+        $this->assertStringNotContainsString('Left: key events', $html);
+    }
+
     public function test_impressions_come_from_search_console_when_it_has_the_month(): void
     {
         $in = $this->input(['month' => '2026-11']);

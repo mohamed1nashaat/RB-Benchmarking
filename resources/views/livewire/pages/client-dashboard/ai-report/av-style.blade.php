@@ -129,6 +129,23 @@ html[data-theme="light"] .av {
 .av-kl { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; }
 .av-kv { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 0; line-height: 1.15; }
 .av-kn { font-size: 11px; color: var(--muted); margin: 0; }
+.av-ch-verdict { margin: 0; font-size: 14px; line-height: 1.5; }
+.av-ch-verdict b { font-weight: 600; }
+.av-ch { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.av-ch th { text-align: right; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 0 10px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.av-ch th:first-child, .av-ch td:first-child { text-align: left; padding-left: 0; }
+.av-ch td { text-align: right; padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+.av-ch td:first-child { white-space: normal; }
+.av-ch td small { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
+.av-ch td .v { display: inline-block; min-width: 64px; }
+.av-ch td .mb { display: inline-block; width: 70px; height: 6px; margin-left: 8px; border-radius: 999px; background: var(--line); overflow: hidden; vertical-align: middle; }
+.av-ch td .mb i { display: block; height: 100%; border-radius: 999px; background: var(--bar); }
+.av-ch tr.ai td { font-weight: 600; color: var(--fg); }
+.av-ch tr.ai td:first-child { box-shadow: inset 3px 0 0 var(--ac); padding-left: 10px; }
+.av-ch tr.ai td .mb i { background: var(--ac); }
+.av-ch tr.ai td small { font-weight: 400; }
+.av-ch tr.site td { border-bottom: 0; border-top: 2px solid var(--line); color: var(--muted); font-weight: 600; }
+@media (max-width: 640px) { .av-ch { min-width: 520px; font-size: 12px; } .av-ch td .mb { display: none; } .av-ch td .v { min-width: 0; } .av-ch td:first-child { min-width: 120px; } }
 .av-mini { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .av-mini .n { font-size: 1.3rem; font-variant-numeric: tabular-nums; margin: 2px 0 0; }
 .av-mini .n.w { color: var(--warn); }

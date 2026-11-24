@@ -766,18 +766,38 @@ class AiVisibilityPartOne
         $silent = collect(self::ASSISTANTS)->reject(fn ($a) => ($assistants[$a] ?? 0) > 0)->values()->all();
 
         // Channels: GA4 default channel groups, grouped the way the report compares them.
+        $groupOf = fn (string $ch) => match ($ch) {
+            'Paid Search' => 'Google Ads',
+            'Organic Search' => 'Google organic',
+            'Direct' => 'Direct',
+            'AI Assistant' => 'AI assistants',
+            'Paid Social', 'Paid Other', 'Paid Video', 'Paid Shopping', 'Display', 'Cross-network', 'Audio' => 'Paid social and other paid',
+            default => 'Everything else',
+        };
         $groups = [];
+        $members = [];
         foreach ($tables['channels_monthly'][$ym] ?? [] as $ch => [$s, $k, $r]) {
-            $g = match ($ch) {
-                'Paid Search' => 'Google Ads',
-                'Organic Search' => 'Google organic',
-                'Direct' => 'Direct',
-                'AI Assistant' => 'AI assistants',
-                'Paid Social', 'Paid Other', 'Paid Video', 'Paid Shopping', 'Display', 'Cross-network', 'Audio' => 'Paid social and other paid',
-                default => 'Everything else',
-            };
+            $g = $groupOf($ch);
             $groups[$g] ??= [0, 0, 0.0];
             $groups[$g] = [$groups[$g][0] + $s, $groups[$g][1] + $k, $groups[$g][2] + $r];
+            $members[$g][] = $ch;
+        }
+        $groupOrders = [];
+        foreach ($byChannel ?? [] as $ch => [$n, $rev]) {
+            $g = $groupOf($ch);
+            $groupOrders[$g] = [($groupOrders[$g][0] ?? 0) + $n, ($groupOrders[$g][1] ?? 0) + $rev];
+        }
+        // One row per channel group, best revenue per visit first, the whole site last as the benchmark.
+        $siteRow = $groups ? [array_sum(array_column($groups, 0)), array_sum(array_column($groups, 1)), array_sum(array_column($groups, 2))] : null;
+        $row = fn (string $label, array $g, ?array $o, array $mem) => [
+            'label' => $label, 'sessions' => $g[0], 'rate' => $g[0] ? $g[1] / $g[0] : null, 'rpv' => $g[0] ? $g[2] / $g[0] : null,
+            'purchases' => $o[0] ?? null, 'aov' => ($o[0] ?? 0) > 0 ? $o[1] / $o[0] : null, 'members' => $mem,
+            'ai' => $label === 'AI assistants', 'site' => $label === 'Whole site',
+        ];
+        $channelRows = collect($groups)->filter(fn ($g) => $g[0] > 0)->map(fn ($g, $l) => $row($l, $g, $groupOrders[$l] ?? null, $members[$l] ?? []))
+            ->sortByDesc('rpv')->values();
+        if ($siteRow && $siteRow[0] > 0) {
+            $channelRows->push($row('Whole site', $siteRow, $orders['site'] ?? null, []));
         }
         if ($groups) {
             $groups['Whole site'] = [array_sum(array_column($groups, 0)), array_sum(array_column($groups, 1)), array_sum(array_column($groups, 2))];
@@ -849,6 +869,7 @@ class AiVisibilityPartOne
                 'site' => ['sessions' => $beh['Sessions']['site'] ?? null, 'scroll' => $beh['Scroll depth']['site'] ?? null, 'dead' => $beh['Dead clicks']['site'] ?? null, 'quick' => $beh['Quick backs']['site'] ?? null],
             ] : null,
             'kev' => $kev,
+            'channelRows' => $channelRows->all(),
             'rps' => $per(2),
             'aiLeads' => $ai && $site ? $ai[1] > $site[1] : null,
             'pages' => $pages->take(5)->map(fn ($p) => [$host.$p['page'], (int) $p['citations'], $pageTotal ? $p['citations'] / $pageTotal : 0])->values()->all(),
