@@ -692,7 +692,17 @@ class AiVisibilityPartOne
             $t = $tones[$b['client'] ? '__client' : $b['name']] ?? null;
 
             return $t ? ['key' => $b['key'], 'name' => $b['name'], 'client' => $b['client'], 'pos' => $t['pos'], 'neu' => $t['neu'], 'neg' => $t['neg'], 'men' => $t['men'], 's' => $t['pos'] / $t['men']] : null;
-        })->filter()->sortBy([fn ($a, $b) => $b['client'] <=> $a['client'], fn ($a, $b) => $b['men'] <=> $a['men']])->values()->all();
+        })->filter()->sortBy([fn ($a, $b) => $b['client'] <=> $a['client'], fn ($a, $b) => $b['men'] <=> $a['men']])->values();
+        // The client, its 5 most-rated competitors, and every other competitor summed into one row.
+        $rest = $brandTone->where('client', false)->slice(self::SOV_LLM_COMPETITORS);
+        $brandTone = $brandTone->where('client', true)->merge($brandTone->where('client', false)->take(self::SOV_LLM_COMPETITORS))->values();
+        if ($rest->isNotEmpty()) {
+            $sum = fn ($f) => $rest->sum($f);
+            $brandTone->push(['key' => 'other', 'name' => 'Other competitors ('.$rest->count().')', 'client' => false, 'other' => true,
+                'pos' => $sum('pos'), 'neu' => $sum('neu'), 'neg' => $sum('neg'), 'men' => $sum('men'), 's' => $sum('pos') / max(1, $sum('men')),
+                'names' => $rest->pluck('name')->all()]);
+        }
+        $brandTone = $brandTone->all();
 
         return [
             'answers' => $runs->count(),
