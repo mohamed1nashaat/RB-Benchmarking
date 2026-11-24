@@ -186,7 +186,8 @@ class AiVisibilityPartOneTest extends TestCase
         ], $av['tracker']['brandSentiment']);
 
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
-        $this->assertStringContainsString('Rival · 2 positive (67%), 0 neutral (0%), 1 negative (33%)', $html);
+        $this->assertStringContainsString('Rival · 3 rated', $html);
+        $this->assertMatchesRegularExpression('/>67% positive<.*>0% neutral<.*>33% negative</s', $html);
         $this->assertStringContainsString('Grey = neutral, orange = negative', $html);
         $this->assertStringNotContainsString('No competitor sentiment', $html);
         $this->assertStringContainsString('No competitor sentiment', view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input())])->render());

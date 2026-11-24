@@ -386,9 +386,9 @@
         <div class="av-bars">
           @foreach($cs as $b)
             @php $bm = max(1, $b['men']); $seg = fn ($n) => round(($n ?? 0) / $bm * 100, 2); $sp = fn ($n) => $pct(($n ?? 0) / $bm, 0); @endphp
-            <div class="av-br sent{{ $b['client'] ? ' me' : '' }}">
-              <span class="lb">{{ $b['name'] }} · {{ $int($b['pos']) }} positive ({{ $sp($b['pos']) }}), {{ $int($b['neu'] ?? 0) }} neutral ({{ $sp($b['neu'] ?? 0) }}), {{ $int($b['neg'] ?? 0) }} negative ({{ $sp($b['neg'] ?? 0) }})</span>
-              <span class="vl">{{ $pct($b['s'], 0) }}</span>
+            <div class="av-br sent tri{{ $b['client'] ? ' me' : '' }}">
+              <span class="lb">{{ $b['name'] }} · {{ $int($b['men']) }} rated</span>
+              <span class="vl av-tri"><b class="p" title="{{ $int($b['pos']) }} positive">{{ $sp($b['pos']) }} positive</b> · <b class="u" title="{{ $int($b['neu'] ?? 0) }} neutral">{{ $sp($b['neu'] ?? 0) }} neutral</b> · <b class="n" title="{{ $int($b['neg'] ?? 0) }} negative">{{ $sp($b['neg'] ?? 0) }} negative</b></span>
               <div class="tk stk" title="{{ $b['name'] }}: {{ $int($b['pos']) }} positive, {{ $int($b['neu'] ?? 0) }} neutral, {{ $int($b['neg'] ?? 0) }} negative of {{ $int($b['men']) }}">
                 <div class="fl ok" style="width:{{ $seg($b['pos']) }}%"></div><div class="fl neu" style="width:{{ $seg($b['neu'] ?? 0) }}%"></div><div class="fl neg" style="width:{{ $seg($b['neg'] ?? 0) }}%"></div>
               </div>

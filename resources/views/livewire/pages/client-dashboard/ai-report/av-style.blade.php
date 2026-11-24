@@ -70,6 +70,11 @@ html[data-theme="light"] .av {
 .av-br .fl.neu { background: var(--bar); }
 .av-br .fl.neg { background: var(--neg); }
 .av-br .tk.stk { display: flex; }
+.av-br .vl.av-tri { white-space: nowrap; }
+.av-tri b { font-weight: 600; }
+.av-tri b.p { color: var(--ok); } .av-tri b.u { color: var(--muted); } .av-tri b.n { color: var(--neg); }
+.av-br.me .vl.av-tri { color: var(--muted); }
+@media (max-width: 640px) { .av-br.tri { grid-template-columns: 1fr; } .av-br.tri .vl { font-size: 12px; } }
 .av-br .tk.stk .fl { border-radius: 0; }
 .av-tone { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
 .av-tone span { display: inline-flex; align-items: center; gap: 6px; }
