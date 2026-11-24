@@ -240,7 +240,7 @@
             'Whether AI visitors find what they came for. High dead clicks or quick backs point to a landing page problem.',
         ],
         'chan' => [
-            'GA4 default channel groups, combined the way the report compares them. Left: key events per session. Right: revenue per session in SAR.',
+            'GA4 default channel groups, combined the way the report compares them (the small grey names are GA4\'s own channels in each row). Conversion rate: key events per visit. Revenue per visit: purchase revenue divided by visits. AOV: purchase revenue divided by purchases. Rows run from the most valuable visit down; the whole site is the benchmark at the bottom.',
             'GA4 Data API (live sync).',
             'How valuable AI visitors are next to paid, organic and direct.',
         ],
@@ -481,9 +481,38 @@
       </div>
     </div>
     <div class="av-mod">
-      <div class="av-mh"><div><p class="av-mt">AI visitors against other channels</p><p class="av-ms">Left: key events per session. Right: revenue per session (SAR)</p></div>{!! $eye('chan') !!}</div>
-      @if($T['kev'])
-        <div class="av-mini"><div class="av-bars">{!! $bars($T['kev'], $pct, ['me' => fn ($r) => $r[0] === 'AI assistants']) !!}</div><div class="av-bars">{!! $bars($T['rps'], fn ($v) => number_format($v, 2), ['me' => fn ($r) => $r[0] === 'AI assistants']) !!}</div></div>
+      <div class="av-mh"><div><p class="av-mt">AI visitors against other channels</p><p class="av-ms">How often each channel's visitors convert and what each visit is worth, against the whole site</p></div>{!! $eye('chan') !!}</div>
+      @if(! empty($T['channelRows']))
+        @php
+            $chRows = collect($T['channelRows']);
+            $chAi = $chRows->firstWhere('ai', true);
+            $chSite = $chRows->firstWhere('site', true);
+            $chMaxRate = max(0.0001, $chRows->max('rate'));
+            $chMaxRpv = max(0.0001, $chRows->max('rpv'));
+            $cmp = fn ($a, $b) => $a === null || ! $b ? null : ($a >= $b * 1.05 ? 'above' : ($a <= $b * 0.95 ? 'below' : 'level with'));
+            $chVerdict = '';
+            if ($chAi && $chSite) {
+                [$cr, $cv] = [$cmp($chAi['rate'], $chSite['rate']), $cmp($chAi['rpv'], $chSite['rpv'])];
+                $chVerdict = $cr === $cv ? $cr.' the site on both' : $cr.' the site on conversion, '.$cv.' it on value per visit';
+            }
+        @endphp
+        @if($chAi && $chSite)
+          <p class="av-ch-verdict">AI visitors convert at <b>{{ $pct($chAi['rate']) }}</b> (site {{ $pct($chSite['rate']) }}) and bring <b>SAR {{ number_format($chAi['rpv'], 2) }}</b> per visit (site SAR {{ number_format($chSite['rpv'], 2) }}): {{ $chVerdict }}.</p>
+        @endif
+        <div class="av-tw"><table class="av-ch">
+          <thead><tr><th>Channel</th><th>Visits</th><th>Conversion rate</th><th>Revenue per visit</th><th>AOV</th></tr></thead>
+          <tbody>
+          @foreach($chRows as $c)
+            <tr @class(['ai' => $c['ai'], 'site' => $c['site']])>
+              <td>{{ $c['label'] }}@if(! $c['site'] && $c['members'] && ($c['members'] !== [$c['label']]))<small>{{ implode(', ', $c['members']) }}</small>@endif</td>
+              <td>{{ $int($c['sessions']) }}</td>
+              <td><span class="v">{{ $pct($c['rate']) }}</span><span class="mb"><i style="width:{{ round(($c['rate'] ?? 0) / $chMaxRate * 100, 1) }}%"></i></span></td>
+              <td><span class="v">SAR {{ number_format($c['rpv'] ?? 0, 2) }}</span><span class="mb"><i style="width:{{ round(($c['rpv'] ?? 0) / $chMaxRpv * 100, 1) }}%"></i></span></td>
+              <td>{{ $c['aov'] !== null ? 'SAR '.$int($c['aov']) : '—' }}</td>
+            </tr>
+          @endforeach
+          </tbody>
+        </table></div>
         <p class="av-note">@if($T['aiLeads'] && ($T['keyEvents'] ?? 0) < 30)Only {{ $int($T['keyEvents']) }} key events came from AI, so treat the lead as early. @endif AI traffic is a floor: Google AI Overviews clicks arrive as Google organic.</p>
       @else<p class="av-note">No GA4 channel data for {{ $av['monthLabel'] }}.</p>@endif
     </div>
