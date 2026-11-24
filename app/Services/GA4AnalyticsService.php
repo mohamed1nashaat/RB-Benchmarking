@@ -979,6 +979,7 @@ class GA4AnalyticsService
      *  ai_countries_daily {YYYY-MM-DD: {country code: [sessions, key_events, revenue]}}
      *  ai_country_sources_daily {YYYY-MM-DD: {platform: {country code: sessions}}}
      *  ai_new_users_daily {YYYY-MM-DD: new users whose first visit came from AI}
+     *  purchases_daily / purchases_monthly {date or YYYY-MM: {channel: [purchases, purchase revenue]}} for order value
      * Each table is omitted when its GA4 query fails, so callers never overwrite with blanks.
      */
     public function getAiReportTables(Integration $integration, string $propertyId, string $startDate, string $endDate): array
@@ -1059,9 +1060,33 @@ class GA4AnalyticsService
             }
         }
 
+        // Purchases and purchase revenue by channel, for average order value (AI against the site).
+        $rows = $this->aiReportRows($token, $propertyId, [
+            'dateRanges' => $range,
+            'dimensions' => [['name' => 'yearMonth'], ['name' => 'sessionDefaultChannelGroup']],
+            'metrics' => [['name' => 'ecommercePurchases'], ['name' => 'purchaseRevenue']],
+            'limit' => 5000,
+        ]);
+        if ($rows !== null) {
+            foreach ($rows as $r) {
+                $out['purchases_monthly'][$ym($r[0])][$r[1]] = [(int) $r[2], round((float) $r[3], 2)];
+            }
+        }
+
         // Daily tables (last 400 days) for date-range filtering.
         $dayRange = [['startDate' => max($startDate, now()->subDays(400)->toDateString()), 'endDate' => $endDate]];
         $d = fn ($v) => substr($v, 0, 4).'-'.substr($v, 4, 2).'-'.substr($v, 6, 2);
+        $rows = $this->aiReportRows($token, $propertyId, [
+            'dateRanges' => $dayRange,
+            'dimensions' => [['name' => 'date'], ['name' => 'sessionDefaultChannelGroup']],
+            'metrics' => [['name' => 'ecommercePurchases'], ['name' => 'purchaseRevenue']],
+            'limit' => 20000,
+        ]);
+        if ($rows !== null) {
+            foreach ($rows as $r) {
+                $out['purchases_daily'][$d($r[0])][$r[1]] = [(int) $r[2], round((float) $r[3], 2)];
+            }
+        }
         $rows = $this->aiReportRows($token, $propertyId, [
             'dateRanges' => $dayRange,
             'dimensions' => [['name' => 'date'], ['name' => 'sessionDefaultChannelGroup']],

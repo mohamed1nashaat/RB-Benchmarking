@@ -359,7 +359,15 @@ class AiVisibilityPartOne
             'total_sessions' => array_sum(array_column($channels, 0)), 'total_key_events' => array_sum(array_column($channels, 1)),
         ] : [];
         $newUsers = $in($tables['ai_new_users_daily'] ?? []);
+        $purchases = [];
+        foreach ($in($tables['purchases_daily'] ?? []) as $byChannel) {
+            foreach ($byChannel as $ch => [$n, $rev]) {
+                $o = $purchases[$ch] ?? [0, 0.0];
+                $purchases[$ch] = [$o[0] + $n, round($o[1] + $rev, 2)];
+            }
+        }
         $k = '__range';
+        $tables['purchases_monthly'][$k] = $purchases;
         $tables['channels_monthly'][$k] = $channels;
         $tables['ai_sources_monthly'][$k] = array_map(fn ($v) => $v[0], $sources);
         $tables['ai_source_value_monthly'][$k] = $sources;
@@ -738,6 +746,12 @@ class AiVisibilityPartOne
     /** GA4 and Clarity numbers for the month. */
     private static function traffic(array $m, array $tables, string $ym, ?string $siteHost, ?array $range = null): array
     {
+        // Purchases and average order value: AI Assistant channel against the whole site (GA4).
+        $byChannel = $tables['purchases_monthly'][$ym] ?? null;
+        $orders = $byChannel ? [
+            'ai' => $byChannel[GA4AnalyticsService::AI_CHANNEL] ?? [0, 0.0],
+            'site' => [array_sum(array_column($byChannel, 0)), array_sum(array_column($byChannel, 1))],
+        ] : [];
         $clarity = $tables['clarity'] ?? [];
         $clarityMonth = self::captureMonth($tables['captions']['Clarity_AI'] ?? null);
         // Clarity is a 30-day snapshot: in a date range it shows when its capture day falls inside the range.
@@ -808,6 +822,10 @@ class AiVisibilityPartOne
             'revenue' => $m['ai_revenue'] ?? null,
             'keyEvents' => $m['ai_key_events'] ?? null,
             'newUsers' => $tables['ai_new_users_monthly'][$ym] ?? null,
+            'purchases' => $orders['ai'][0] ?? null,
+            'aov' => ($orders['ai'][0] ?? 0) > 0 ? $orders['ai'][1] / $orders['ai'][0] : null,
+            'sitePurchases' => $orders['site'][0] ?? null,
+            'siteAov' => ($orders['site'][0] ?? 0) > 0 ? $orders['site'][1] / $orders['site'][0] : null,
             'referrals' => $clarityOn ? ($clarity['summary']['AI-referred sessions (Clarity)'] ?? null) : null,
             'assistants' => $assistants->map(fn ($n, $a) => [$a, (int) $n])->values()->all(),
             // What each assistant brought in this month: [name, sessions, key events, revenue], most revenue first.
@@ -880,7 +898,7 @@ class AiVisibilityPartOne
                 trim(($tr['answers'] ? '' : 'Competitor sentiment, cited pages and third-party domains need tracker answers. ')
                     .($trPages ? 'Cited pages come from the links in tracker answers, for every brand.' : ($t['pages'] ? 'Cited pages come from Clarity (Copilot), '.$d['client'].' only.' : 'No cited pages: no links in tracker answers and no Clarity export.'))),
                 $stack(array_merge([$trackerTag], $retire, $trPages ? [] : ['Microsoft Clarity (workbook upload)'], ['MySQL']))],
-            ['AI traffic', 'GA4 sessions, conversion, revenue, new users',
+            ['AI traffic', 'GA4 sessions, conversion, revenue, purchases, AOV, new users',
                 $t['available'] ? 'ok' : 'no',
                 $t['available'] ? 'Real · '.$d['monthLabel'] : 'No GA4 data for this month',
                 'GA4 live sync. AI sessions are a floor.',

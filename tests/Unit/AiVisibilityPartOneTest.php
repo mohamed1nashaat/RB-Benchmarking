@@ -356,6 +356,32 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertStringNotContainsString('none are stored yet', $html);
     }
 
+    public function test_ai_purchases_and_order_value_against_the_site(): void
+    {
+        $in = $this->input(['month' => '2026-10']);
+        $in['tables']['purchases_monthly'] = ['2026-10' => ['AI Assistant' => [4, 1200.0], 'Direct' => [10, 2000.0], 'Paid Search' => [6, 1800.0]]];
+        $t = AiVisibilityPartOne::build($in)['traffic'];
+
+        $this->assertSame(4, $t['purchases']);
+        $this->assertEqualsWithDelta(300.0, $t['aov'], 1e-9);
+        $this->assertSame(20, $t['sitePurchases']);
+        $this->assertEqualsWithDelta(250.0, $t['siteAov'], 1e-9);
+
+        // Any date range totals the daily rows; days outside it are ignored.
+        $in = $this->input(['from' => '2026-11-01', 'to' => '2026-11-02']);
+        $in['tables']['channels_daily'] = ['2026-11-01' => ['AI Assistant' => [5, 1, 100.0]]];
+        $in['tables']['purchases_daily'] = ['2026-10-31' => ['AI Assistant' => [9, 900.0]], '2026-11-01' => ['AI Assistant' => [1, 100.0], 'Direct' => [3, 600.0]], '2026-11-02' => ['AI Assistant' => [1, 300.0]]];
+        $av = AiVisibilityPartOne::build($in);
+        $this->assertSame(2, $av['traffic']['purchases']);
+        $this->assertEqualsWithDelta(200.0, $av['traffic']['aov'], 1e-9);
+        $this->assertEqualsWithDelta(1000.0 / 5, $av['traffic']['siteAov'], 1e-9);
+
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
+        $this->assertStringContainsString('AI purchases', $html);
+        $this->assertStringContainsString('SAR 200', $html);
+        $this->assertStringContainsString('40.0% of site', $html);
+    }
+
     public function test_impressions_come_from_search_console_when_it_has_the_month(): void
     {
         $in = $this->input(['month' => '2026-11']);
