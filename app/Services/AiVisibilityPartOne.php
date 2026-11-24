@@ -683,13 +683,15 @@ class AiVisibilityPartOne
                     $k = ! empty($b['client']) ? '__client' : $b['name'];
                     $tones[$k]['men'] = ($tones[$k]['men'] ?? 0) + 1;
                     $tones[$k]['pos'] = ($tones[$k]['pos'] ?? 0) + ($tone === 'positive' ? 1 : 0);
+                    $tones[$k]['neu'] = ($tones[$k]['neu'] ?? 0) + ($tone === 'neutral' ? 1 : 0);
+                    $tones[$k]['neg'] = ($tones[$k]['neg'] ?? 0) + ($tone === 'negative' ? 1 : 0);
                 }
             }
         }
         $brandTone = collect($brands)->map(function ($b) use ($tones) {
             $t = $tones[$b['client'] ? '__client' : $b['name']] ?? null;
 
-            return $t ? ['key' => $b['key'], 'name' => $b['name'], 'client' => $b['client'], 'pos' => $t['pos'], 'men' => $t['men'], 's' => $t['pos'] / $t['men']] : null;
+            return $t ? ['key' => $b['key'], 'name' => $b['name'], 'client' => $b['client'], 'pos' => $t['pos'], 'neu' => $t['neu'], 'neg' => $t['neg'], 'men' => $t['men'], 's' => $t['pos'] / $t['men']] : null;
         })->filter()->sortBy([fn ($a, $b) => $b['client'] <=> $a['client'], fn ($a, $b) => $b['men'] <=> $a['men']])->values()->all();
 
         return [
@@ -698,7 +700,8 @@ class AiVisibilityPartOne
             'firstRun' => $first ? Carbon::parse($first)->format('j M Y') : null,
             'firstMonth' => $first ? Carbon::parse($first)->format('F Y') : null,
             'brandSentiment' => $brandTone,
-            'sentiment' => $named->isNotEmpty() ? ['pos' => $named->where('sentiment', 'positive')->count(), 'men' => $named->count(), 's' => $named->where('sentiment', 'positive')->count() / $named->count()] : null,
+            'sentiment' => $named->isNotEmpty() ? ['pos' => $named->where('sentiment', 'positive')->count(), 'neu' => $named->where('sentiment', 'neutral')->count(), 'neg' => $named->where('sentiment', 'negative')->count(),
+                'men' => $named->count(), 's' => $named->where('sentiment', 'positive')->count() / $named->count()] : null,
             'domains' => $domains->take(10)->map(fn ($n, $d) => [$d, $n / $dTotal])->values()->all(),
             'pages' => $pages,
         ];

@@ -145,7 +145,7 @@
             'How much of the AI conversation '.$client.' owns against competitors.',
         ],
         'sent' => [
-            'A language model reads every tracker answer that names '.$client.' and rates the tone positive, neutral or negative. Positive answers divided by all rated answers.',
+            'A language model reads every tracker answer that names '.$client.' and rates the tone positive, neutral or negative. Each bar is that tone\'s answers divided by all rated answers; the big number is the positive share.',
             $trSrc,
             'Whether AIs recommend '.$client.' or only list it. A low positive share points to reviews or claims worth fixing.',
         ],
@@ -205,7 +205,7 @@
             'Which topics need content AI will link to.',
         ],
         'csent' => [
-            'A language model rates the tone of every brand named in a tracker answer. Each bar is positive mentions divided by rated mentions; brands no AI named are left out.',
+            'A language model rates the tone of every brand named in a tracker answer. Each bar splits that brand\'s rated mentions into positive, neutral and negative; the percentage is the positive share. Brands no AI named are left out.',
             $trSrc,
             'How AIs talk about competitors compared with '.$client.'.',
         ],
@@ -289,8 +289,13 @@
         <div class="av-mh"><div><p class="av-mt">Sentiment</p><p class="av-ms">Share of {{ $client }} mentions that are positive</p></div>{!! $eye('sent') !!}</div>
         @if($TR['sentiment'])
           <p class="av-big">{{ $pct($TR['sentiment']['s'], 0) }}</p>
-          <div class="av-bars">{!! $bars([['Positive', $TR['sentiment']['s']]], fn () => $int($TR['sentiment']['pos']).' of '.$int($TR['sentiment']['men']), ['abs' => true, 'fill' => 'ok', 'cls' => 'sent']) !!}</div>
-          <p class="av-note">Green is positive. The grey remainder is neutral or negative.</p>
+          @php $sn = $TR['sentiment']; $sm = max(1, $sn['men']); @endphp
+          <div class="av-bars">
+            {!! $bars([['Positive', $sn['pos'] / $sm]], fn ($v) => $int($sn['pos']).' of '.$int($sn['men']).' · '.$pct($v, 0), ['abs' => true, 'fill' => 'ok', 'cls' => 'sent']) !!}
+            {!! $bars([['Neutral', ($sn['neu'] ?? 0) / $sm]], fn ($v) => $int($sn['neu'] ?? 0).' of '.$int($sn['men']).' · '.$pct($v, 0), ['abs' => true, 'fill' => 'neu', 'cls' => 'sent']) !!}
+            {!! $bars([['Negative', ($sn['neg'] ?? 0) / $sm]], fn ($v) => $int($sn['neg'] ?? 0).' of '.$int($sn['men']).' · '.$pct($v, 0), ['abs' => true, 'fill' => 'neg', 'cls' => 'sent']) !!}
+          </div>
+          <p class="av-note">Green is positive, grey neutral, orange negative, each out of all rated mentions.</p>
         @else
           <p class="av-big">—</p>
           <p class="av-note">@if($semOnly)Semrush exports carry no sentiment. See the AI Visibility tab, where it comes from the weekly tracker's answers.@else No sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}@endif</p>
@@ -375,11 +380,23 @@
   <section class="av-sec" id="competitors">
     <h2 class="av-sh">Competitors</h2>
     <div class="av-mod">
-      <div class="av-mh"><div><p class="av-mt">Competitor sentiment</p><p class="av-ms">Share of each brand's mentions that are positive. Grey = neutral or negative</p></div>{!! $eye('csent') !!}</div>
+      <div class="av-mh"><div><p class="av-mt">Competitor sentiment</p><p class="av-ms">Share of each brand's mentions that are positive. Grey = neutral, orange = negative</p></div>{!! $eye('csent') !!}</div>
       @php $cs = $TR['brandSentiment'] ?? []; @endphp
       @if(collect($cs)->where('client', false)->isNotEmpty())
-        <div class="av-bars">{!! $bars(array_map(fn ($b) => [$b['name'].' · '.$int($b['pos']).' of '.$int($b['men']), $b['s']], $cs), fn ($v) => $pct($v, 0), ['abs' => true, 'fill' => 'ok', 'cls' => 'sent', 'me' => fn ($r) => str_starts_with($r[0], $client.' · ')]) !!}</div>
-        <p class="av-note">Positive mentions out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
+        <div class="av-tone"><span><i style="background:var(--ok)"></i>Positive</span><span><i style="background:var(--bar)"></i>Neutral</span><span><i style="background:var(--neg)"></i>Negative</span></div>
+        <div class="av-bars">
+          @foreach($cs as $b)
+            @php $bm = max(1, $b['men']); $seg = fn ($n) => round(($n ?? 0) / $bm * 100, 2); $sp = fn ($n) => $pct(($n ?? 0) / $bm, 0); @endphp
+            <div class="av-br sent{{ $b['client'] ? ' me' : '' }}">
+              <span class="lb">{{ $b['name'] }} · {{ $int($b['pos']) }} positive ({{ $sp($b['pos']) }}), {{ $int($b['neu'] ?? 0) }} neutral ({{ $sp($b['neu'] ?? 0) }}), {{ $int($b['neg'] ?? 0) }} negative ({{ $sp($b['neg'] ?? 0) }})</span>
+              <span class="vl">{{ $pct($b['s'], 0) }}</span>
+              <div class="tk stk" title="{{ $b['name'] }}: {{ $int($b['pos']) }} positive, {{ $int($b['neu'] ?? 0) }} neutral, {{ $int($b['neg'] ?? 0) }} negative of {{ $int($b['men']) }}">
+                <div class="fl ok" style="width:{{ $seg($b['pos']) }}%"></div><div class="fl neu" style="width:{{ $seg($b['neu'] ?? 0) }}%"></div><div class="fl neg" style="width:{{ $seg($b['neg'] ?? 0) }}%"></div>
+              </div>
+            </div>
+          @endforeach
+        </div>
+        <p class="av-note">Positive, neutral and negative mentions, each out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
       @else
         <p class="av-note">@if($semOnly)Semrush exports carry no sentiment. See the AI Visibility tab, where it comes from the weekly tracker's answers.@else No competitor sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}@endif</p>
       @endif

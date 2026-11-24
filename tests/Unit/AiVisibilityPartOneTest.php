@@ -130,7 +130,11 @@ class AiVisibilityPartOneTest extends TestCase
         ];
         $tr = AiVisibilityPartOne::build($this->input(['runs' => $runs]))['tracker'];
 
-        $this->assertSame(['pos' => 1, 'men' => 2, 's' => 0.5], $tr['sentiment']);
+        $this->assertSame(['pos' => 1, 'neu' => 1, 'neg' => 0, 'men' => 2, 's' => 0.5], $tr['sentiment']);
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input(['runs' => $runs]))])->render();
+        foreach (['>Positive<', '>Neutral<', '>Negative<', 'fl neg', '1 of 2 · 50%'] as $needle) {
+            $this->assertStringContainsString($needle, $html);
+        }
         $this->assertSame([['noon.com', 2 / 3], ['amazon.sa', 1 / 3]], $tr['domains']);
         $this->assertNull(AiVisibilityPartOne::build($this->input())['tracker']['sentiment']);
         // A month before the tracker started says when it started and which month to pick.
@@ -177,12 +181,13 @@ class AiVisibilityPartOneTest extends TestCase
         $av = AiVisibilityPartOne::build($this->input(['runs' => $runs]));
 
         $this->assertSame([
-            ['key' => 'b0', 'name' => 'Brand', 'client' => true, 'pos' => 1, 'men' => 2, 's' => 0.5],
-            ['key' => 'b1', 'name' => 'Rival', 'client' => false, 'pos' => 2, 'men' => 3, 's' => 2 / 3],
+            ['key' => 'b0', 'name' => 'Brand', 'client' => true, 'pos' => 1, 'neu' => 1, 'neg' => 0, 'men' => 2, 's' => 0.5],
+            ['key' => 'b1', 'name' => 'Rival', 'client' => false, 'pos' => 2, 'neu' => 0, 'neg' => 1, 'men' => 3, 's' => 2 / 3],
         ], $av['tracker']['brandSentiment']);
 
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
-        $this->assertStringContainsString('Rival · 2 of 3', $html);
+        $this->assertStringContainsString('Rival · 2 positive (67%), 0 neutral (0%), 1 negative (33%)', $html);
+        $this->assertStringContainsString('Grey = neutral, orange = negative', $html);
         $this->assertStringNotContainsString('No competitor sentiment', $html);
         $this->assertStringContainsString('No competitor sentiment', view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input())])->render());
     }
@@ -398,7 +403,7 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertEquals(['sa', 'Saudi Arabia', 13, 13 / 15, 1, 1.0], $t['countries'][0]);
         $this->assertSame([['ChatGPT', 14, 1, 100.0], ['Gemini', 1, 0, 0.0]], $t['assistantValue']);
         // Only the answer inside the range counts.
-        $this->assertEquals(['pos' => 1, 'men' => 1, 's' => 1.0], $av['tracker']['sentiment']);
+        $this->assertEquals(['pos' => 1, 'neu' => 0, 'neg' => 0, 'men' => 1, 's' => 1.0], $av['tracker']['sentiment']);
         // Google AI impressions: 2 of the 7 days are in Search Console.
         $this->assertSame(['imp' => 220, 'days' => 2, 'from' => '10 Nov', 'to' => '11 Nov', 'partial' => true], $av['visibility']['volume']['gsc']);
         $this->assertSame('3 – 9 Oct', AiVisibilityPartOne::rangeLabel('2026-10-03', '2026-10-09', true));

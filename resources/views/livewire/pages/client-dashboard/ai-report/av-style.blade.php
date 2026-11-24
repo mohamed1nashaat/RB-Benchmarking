@@ -5,7 +5,7 @@
   --ac: #EF4444; --ac-soft: rgba(239,68,68,0.14); --heat: 239,68,68;
   --panel: linear-gradient(160deg, #1c2130 0%, #161b22 100%); --panel-flat: #161b22;
   --fg: #FFFFFF; --muted: #A8A8A4; --line: rgba(255,255,255,0.08); --line-top: rgba(255,255,255,0.13);
-  --ok: #22C55E; --warn: #EAB308; --grid: rgba(255,255,255,0.07); --bar: #555552;
+  --ok: #22C55E; --neg: #F97316; --warn: #EAB308; --grid: rgba(255,255,255,0.07); --bar: #555552;
   --s1: #EF4444; --s2: #FCA5A5; --s3: #D4D4D2; --s4: #8E8E8A; --s5: #555552; --s6: #B5ADA5;
   --o1: #D4D4D2; --o2: #A8A8A4; --o3: #787774; --o4: #555552;
   --sans: 'Geist', 'Geist Sans', system-ui, -apple-system, sans-serif;
@@ -14,7 +14,7 @@
 html[dir="rtl"] .av { --sans: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif; }
 html[data-theme="light"] .av {
   --panel: #FFFFFF; --panel-flat: #FFFFFF; --fg: #111111; --muted: #787774; --line: #EAEAEA; --line-top: #EAEAEA;
-  --ok: #16A34A; --warn: #D97706; --grid: #F1F1EF; --bar: #D4D4D2;
+  --ok: #16A34A; --neg: #EA580C; --warn: #D97706; --grid: #F1F1EF; --bar: #D4D4D2;
   --s1: #EF4444; --s2: #FCA5A5; --s3: #3F3F3C; --s4: #787774; --s5: #C4C4C0; --s6: #9C948C;
   --o1: #3F3F3C; --o2: #787774; --o3: #A8A8A4; --o4: #D4D4D2;
 }
@@ -67,6 +67,13 @@ html[data-theme="light"] .av {
 .av-br.me .fl, .av-br .fl.ac { background: var(--ac); }
 .av-br .fl.ok { background: var(--ok); }
 .av-br.sent .tk { height: 10px; }
+.av-br .fl.neu { background: var(--bar); }
+.av-br .fl.neg { background: var(--neg); }
+.av-br .tk.stk { display: flex; }
+.av-br .tk.stk .fl { border-radius: 0; }
+.av-tone { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.av-tone span { display: inline-flex; align-items: center; gap: 6px; }
+.av-tone i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .av-list { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .av-li { display: grid; grid-template-columns: 26px 1fr auto auto; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .av-li:last-child { border-bottom: 0; }
