@@ -194,6 +194,45 @@ class AiVisibilityPartOneTest extends TestCase
             'brands' => [['name' => 'Brand', 'client' => true, 'rank' => $me ? 1 : null, 'cited' => $meCited], ['name' => 'Rival', 'client' => false] + $rival, ['name' => 'Quiet', 'client' => false, 'rank' => null, 'cited' => false]]];
     }
 
+    public function test_semrush_comparison_checks_the_same_question_on_the_same_ai_and_country(): void
+    {
+        $runs = [
+            // Same question as Semrush (punctuation and case ignored), same AI and country: named, as Semrush says.
+            $this->trackerRun('Best honey shop?', 'chatgpt', 'sa', 'Honey shops', true, false, ['rank' => 2, 'cited' => false], '2026-11-23'),
+            // Semrush says named and linked; the tracker found neither.
+            $this->trackerRun('where to buy honey', 'chatgpt', 'sa', 'Honey shops', false, false, ['rank' => null, 'cited' => false], '2026-11-23'),
+            // Semrush says linked (UAE); the tracker agrees.
+            $this->trackerRun('sidr honey price', 'gemini', 'ae', 'Sidr honey', false, true, ['rank' => null, 'cited' => false], '2026-11-23'),
+            // An AI Semrush does not cover.
+            $this->trackerRun('best honey shop', 'perplexity', 'sa', 'Honey shops', true, false, ['rank' => null, 'cited' => false], '2026-11-23'),
+            // Left out: the simulated model, and answers before the period.
+            $this->trackerRun('best honey shop', 'ollama', 'sa', 'Honey shops', true, true, ['rank' => null, 'cited' => false], '2026-11-23'),
+            $this->trackerRun('where to buy honey', 'chatgpt', 'sa', 'Honey shops', true, true, ['rank' => null, 'cited' => false], '2026-10-06'),
+        ];
+        $c = AiVisibilityPartOne::semrushComparison($this->input(['runs' => $runs, 'from' => '2026-11-01', 'to' => '2026-11-30']));
+
+        $this->assertSame('10 Nov 2026', $c['semrush']['captured']);
+        $this->assertSame(['questions' => 3, 'pairs' => 3, 'semQuestions' => 4], array_intersect_key($c['check'], array_flip(['questions', 'pairs', 'semQuestions'])));
+        $this->assertSame(['n' => 2, 'we' => 1], $c['check']['m']);
+        $this->assertSame(['n' => 2, 'we' => 1], $c['check']['c']);
+        // Share of voice over the brands Semrush has a summary for: Semrush 5/10 each; tracker 3 of 4 for the client.
+        $sov = collect($c['sov'])->keyBy('key');
+        $this->assertEqualsWithDelta(0.5, $sov['b0']['sem'], 1e-9);
+        $this->assertEqualsWithDelta(0.75, $sov['b0']['trk'], 1e-9);
+        $this->assertEqualsWithDelta(0.25, $sov['b1']['trk'], 1e-9);
+        $llm = collect($c['llm'])->keyBy('label');
+        $this->assertNull($llm['Perplexity']['sem']);
+        $this->assertEquals(1.0, $llm['Perplexity']['rate']);
+        $this->assertSame('4 (every answer, whoever it names)', $c['method'][3][2]);
+
+        $html = view('livewire.pages.client-dashboard.ai-report.semrush-compare', ['cmp' => $c])->render();
+        $this->assertStringContainsString('AI Visibility vs Semrush · Brand', $html);
+        $this->assertStringContainsString('1 of 2 also named Brand', $html);
+        $this->assertStringContainsString('not covered', $html);
+        $none = view('livewire.pages.client-dashboard.ai-report.semrush-compare', ['cmp' => AiVisibilityPartOne::semrushComparison($this->input(['from' => '2026-11-01', 'to' => '2026-11-30']))])->render();
+        $this->assertStringContainsString('The tracker has no answers in 1 – 30 Nov 2026', $none);
+    }
+
     public function test_tracker_answers_replace_semrush_and_leave_the_simulated_model_out(): void
     {
         $runs = [
