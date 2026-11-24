@@ -205,7 +205,7 @@
             'Which topics need content AI will link to.',
         ],
         'csent' => [
-            'A language model rates the tone of every brand named in a tracker answer. Each bar splits that brand\'s rated mentions into positive, neutral and negative; the percentage is the positive share. Brands no AI named are left out.',
+            'A language model rates the tone of every brand named in a tracker answer. Each bar splits that brand\'s rated mentions into positive, neutral and negative; each share is out of that brand\'s rated mentions. The 5 competitors with the most rated mentions get their own row and the rest are summed under Other competitors. Brands no AI named are left out.',
             $trSrc,
             'How AIs talk about competitors compared with '.$client.'.',
         ],
@@ -388,7 +388,7 @@
           @foreach($cs as $b)
             @php $bm = max(1, $b['men']); $seg = fn ($n) => round(($n ?? 0) / $bm * 100, 2); $sp = fn ($n) => $pct(($n ?? 0) / $bm, 0); @endphp
             <div class="av-br sent tri{{ $b['client'] ? ' me' : '' }}">
-              <span class="lb">{{ $b['name'] }} · {{ $int($b['men']) }} rated</span>
+              <span class="lb" @if(! empty($b['names'])) title="{{ implode(', ', $b['names']) }}" @endif>{{ $b['name'] }} · {{ $int($b['men']) }} rated</span>
               <span class="vl av-tri"><b class="p" title="{{ $int($b['pos']) }} positive">{{ $sp($b['pos']) }} positive</b> · <b class="u" title="{{ $int($b['neu'] ?? 0) }} neutral">{{ $sp($b['neu'] ?? 0) }} neutral</b> · <b class="n" title="{{ $int($b['neg'] ?? 0) }} negative">{{ $sp($b['neg'] ?? 0) }} negative</b></span>
               <div class="tk stk" title="{{ $b['name'] }}: {{ $int($b['pos']) }} positive, {{ $int($b['neu'] ?? 0) }} neutral, {{ $int($b['neg'] ?? 0) }} negative of {{ $int($b['men']) }}">
                 <div class="fl ok" style="width:{{ $seg($b['pos']) }}%"></div><div class="fl neu" style="width:{{ $seg($b['neu'] ?? 0) }}%"></div><div class="fl neg" style="width:{{ $seg($b['neg'] ?? 0) }}%"></div>
@@ -396,7 +396,7 @@
             </div>
           @endforeach
         </div>
-        <p class="av-note">Positive, neutral and negative mentions, each out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
+        <p class="av-note">Positive, neutral and negative mentions, each out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. The 5 most-rated competitors are shown on their own; the rest are summed in one row. Brands the AIs did not name are left out.</p>
       @else
         <p class="av-note">@if($semOnly)Semrush exports carry no sentiment. See the AI Visibility tab, where it comes from the weekly tracker's answers.@else No competitor sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}@endif</p>
       @endif

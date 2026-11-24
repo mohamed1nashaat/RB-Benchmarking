@@ -164,6 +164,28 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertSame(22, substr_count($emptyHtml, 'class="av-eye"'));
     }
 
+    public function test_competitor_sentiment_keeps_the_top_5_and_sums_the_rest(): void
+    {
+        $names = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'];
+        $comps = array_map(fn ($n) => ['name' => $n, 'domain' => strtolower($n).'.com', 'aliases' => []], $names);
+        $runs = [];
+        foreach ($names as $i => $n) {
+            // C1 is named 7 times, C7 once; the client once.
+            for ($k = 0; $k < 7 - $i; $k++) {
+                $runs[] = ['prompt' => "q$i$k", 'engine' => 'chatgpt', 'run_on' => '2026-10-06', 'mentioned' => $i === 0 && $k === 0, 'cited' => false,
+                    'sentiment' => $i === 0 && $k === 0 ? 'positive' : null, 'sources' => [],
+                    'brands' => [['name' => 'Al Shifa', 'client' => true, 'rank' => $i === 0 && $k === 0 ? 1 : null, 'cited' => false],
+                        ['name' => $n, 'client' => false, 'rank' => 1, 'cited' => false, 'sentiment' => $k % 2 ? 'neutral' : ($i === 6 ? 'negative' : 'positive')]]];
+            }
+        }
+        $cs = AiVisibilityPartOne::build($this->input(['competitors' => $comps, 'runs' => $runs]))['tracker']['brandSentiment'];
+
+        $this->assertSame(['Brand', 'C1', 'C2', 'C3', 'C4', 'C5', 'Other competitors (2)'], array_column($cs, 'name'));
+        // C6: 2 rated (1 positive, 1 neutral); C7: 1 rated (negative).
+        $this->assertSame(['pos' => 1, 'neu' => 1, 'neg' => 1, 'men' => 3], array_intersect_key(end($cs), ['pos' => 1, 'neu' => 1, 'neg' => 1, 'men' => 1]));
+        $this->assertSame(['C6', 'C7'], end($cs)['names']);
+    }
+
     public function test_competitor_sentiment_rates_each_named_brand(): void
     {
         $b = fn ($client, $rival, $cs = null, $rs = null) => array_values(array_filter([
