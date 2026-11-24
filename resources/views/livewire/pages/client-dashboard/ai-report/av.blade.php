@@ -280,8 +280,7 @@
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Share of voice</p><p class="av-ms">Mentions + citations, tracked brands</p></div>{!! $eye('sov') !!}</div>
         @if($V['available'] && $V['sov'])
-          @php $meSov = collect($V['sov'])->firstWhere('key', 'b0'); @endphp
-          <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r) => [$B[$r['key']]['name'], $r['sov'], $B[$r['key']]['color'], $B[$r['key']]['name'].': '.$pct($r['sov'])], $V['sov']), true, $meSov ? $pct($meSov['sov']) : null) !!}{!! $tipBox !!}</div>
+          <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r) => [$B[$r['key']]['name'], $r['sov'], $B[$r['key']]['color'], $B[$r['key']]['name'].': '.$pct($r['sov'])], $V['sov']), false) !!}{!! $tipBox !!}</div>
             <div class="av-legend">{!! $legend(array_map(fn ($r) => [$B[$r['key']]['name'], $pct($r['sov']), $B[$r['key']]['color'], $B[$r['key']]['client']], $V['sov'])) !!}</div></div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
@@ -320,7 +319,7 @@
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Mentions by LLM</p><p class="av-ms">Where {{ $client }} gets named</p></div>{!! $eye('lmen') !!}</div>
         @if($V['available'] && $V['llm'])
-          <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r, $i) => [$r[0], $r[1], \App\Services\AiVisibilityPartOne::SERIES[$i % 6], $r[0].': '.$pct($r[1])], $V['llm'], array_keys($V['llm'])), true) !!}{!! $tipBox !!}</div>
+          <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r, $i) => [$r[0], $r[1], \App\Services\AiVisibilityPartOne::SERIES[$i % 6], $r[0].': '.$pct($r[1])], $V['llm'], array_keys($V['llm'])), false) !!}{!! $tipBox !!}</div>
             <div class="av-legend">{!! $legend(array_map(fn ($r, $i) => [$r[0], $pct($r[1]), \App\Services\AiVisibilityPartOne::SERIES[$i % 6]], $V['llm'], array_keys($V['llm']))) !!}</div></div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
