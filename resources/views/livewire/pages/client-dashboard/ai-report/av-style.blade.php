@@ -82,7 +82,9 @@ html[data-theme="light"] .av {
 .av-list { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .av-li { display: grid; grid-template-columns: 26px 1fr auto auto; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .av-li:last-child { border-bottom: 0; }
-.av-li .fg { font-size: 18px; line-height: 1; }
+.av-li .fg { font-size: 18px; line-height: 1; display: inline-flex; align-items: center; }
+.av-flag { width: 18px; height: 13.5px; border-radius: 2px; object-fit: cover; box-shadow: 0 0 0 1px rgba(127,127,127,.25); flex: none; }
+.av-keys .av-flag { width: 15px; height: 11.25px; margin-right: 5px; vertical-align: -1px; }
 .av-li .n { font-variant-numeric: tabular-nums; text-align: right; }
 .av-li .p { font-variant-numeric: tabular-nums; color: var(--muted); text-align: right; min-width: 52px; }
 .av-chart { position: relative; width: 100%; }
