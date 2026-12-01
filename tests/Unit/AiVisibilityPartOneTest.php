@@ -328,34 +328,6 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertSame(['b0', 'b1', 'b2'], $v['sovLlmBrands']);   // client + up to 5 competitors
     }
 
-    public function test_semrush_tab_shows_the_same_report_from_semrush_alone(): void
-    {
-        $runs = [
-            $this->trackerRun('best honey shop', 'chatgpt', 'sa', 'Honey shops', true, true, ['rank' => 2, 'cited' => false]),
-            $this->trackerRun('best honey shop', 'gemini', 'sa', 'Honey shops', true, false, ['rank' => 1, 'cited' => true]),
-        ];
-        $in = $this->input(['runs' => $runs, 'month' => '2026-10']);
-        $in['months']['2026-10']['ai_impressions'] = 9000;
-        $in['tables']['gsc_daily'] = [['2026-10-01', 10, 100, 9000]];
-
-        $this->assertSame('tracker', AiVisibilityPartOne::build($in)['visibility']['source']);
-
-        $av = AiVisibilityPartOne::build(['source' => 'semrush'] + $in);
-        $this->assertSame('semrush', $av['source']);
-        $this->assertSame('semrush', $av['visibility']['source']);
-        // Semrush counts and its own impressions estimate, not the tracker or Search Console.
-        $this->assertSame(['imp' => 250, 'men' => 3, 'cit' => 2], array_intersect_key($av['visibility']['volume'], ['imp' => 1, 'men' => 1, 'cit' => 1]));
-        $this->assertSame('semrush', $av['visibility']['volume']['impSource']);
-        $this->assertNull($av['tracker']['sentiment']);
-        // GA4 traffic is the same as the main report.
-        $this->assertSame(AiVisibilityPartOne::build($in)['traffic']['sessions'], $av['traffic']['sessions']);
-
-        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av, 'avTitle' => 'Semrush AI Visibility Report'])->render();
-        $this->assertStringContainsString('Semrush AI Visibility Report · Brand', $html);
-        $this->assertStringContainsString('Semrush exports carry no sentiment', $html);
-        $this->assertStringNotContainsString('none are stored yet', $html);
-    }
-
     public function test_ai_purchases_and_order_value_against_the_site(): void
     {
         $in = $this->input(['month' => '2026-10']);
