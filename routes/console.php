@@ -220,6 +220,23 @@ foreach (array_keys(\App\Services\AiTracking\AiEngineClient::ENGINES) as $engine
         ->description('Weekly AI prompt tracking: '.$engine.' (mentions, rank, citations)');
 }
 
+// Sprout Social: organic social numbers for the Social tab. Re-reads the last 7 days, since Sprout's numbers
+// keep growing for a few days after a post; posts published in that window get their lifetime numbers refreshed.
+Schedule::command('sprout:sync --days=7')
+    ->dailyAt('06:15')
+    ->withoutOverlapping(120)
+    ->runInBackground()
+    ->onFailure($onFailure('sprout:sync'))
+    ->description('Daily Sprout Social sync (profiles, daily organic metrics, posts)');
+
+// Monthly: refresh lifetime numbers of the last 90 days of posts (reach keeps growing on reels and videos).
+Schedule::command('sprout:sync --days=90 --linked')
+    ->monthlyOn(2, '06:45')
+    ->withoutOverlapping(240)
+    ->runInBackground()
+    ->onFailure($onFailure('sprout:sync --days=90'))
+    ->description('Monthly Sprout Social refresh of the last 90 days');
+
 // Brand knowledge check: what each AI says about the client and its main competitors, monthly.
 Schedule::command('ai:brand-check')
     ->monthlyOn(1, '07:00')

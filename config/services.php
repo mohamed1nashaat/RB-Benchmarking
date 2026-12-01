@@ -83,6 +83,15 @@ return [
     ],
 
     // AI prompt tracking: each engine runs only when its key is set.
+    // Sprout Social Public API: organic social analytics for the client dashboard's Social tab.
+    'sprout' => [
+        'token' => env('SPROUT_SOCIAL_API_TOKEN'),
+        'customer_id' => env('SPROUT_SOCIAL_CUSTOMER_ID'),   // looked up from the token when empty
+        'client_id' => env('SPROUT_SOCIAL_CLIENT_ID'),
+        'client_secret' => env('SPROUT_SOCIAL_CLIENT_SECRET'),
+        'base_url' => env('SPROUT_SOCIAL_BASE_URL', 'https://api.sproutsocial.com/v1'),
+    ],
+
     'ai_tracking' => [
         'max_prompts' => (int) env('AI_TRACKING_MAX_PROMPTS', 50),
         'sentiment' => env('AI_TRACKING_SENTIMENT', 'ollama'),

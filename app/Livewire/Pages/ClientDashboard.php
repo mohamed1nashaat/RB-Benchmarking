@@ -233,7 +233,74 @@ class ClientDashboard extends Component
     public string $aiFrom = '';
     public string $aiTo = '';
 
+    // Social tab (Sprout Social): period preset and dates; days end yesterday, the last complete day.
+    public string $socialPreset = '30d';
+    public string $socialFrom = '';
+    public string $socialTo = '';
+    public bool $socialLinkOpen = false;
+
     public const AI_PRESETS = ['7d' => '7D', '30d' => '30D', '90d' => '3M', '6m' => '6M', '12m' => '12M', 'this_month' => 'This month', 'last_month' => 'Last month'];
+
+    /** Social tab: apply a quick period, ending yesterday (today's numbers are still coming in). */
+    public function setSocialPeriod(string $preset): void
+    {
+        if (! isset(self::AI_PRESETS[$preset])) {
+            return;
+        }
+        $end = Carbon::yesterday();
+        [$from, $to] = match ($preset) {
+            '7d' => [$end->copy()->subDays(6), $end],
+            '30d' => [$end->copy()->subDays(29), $end],
+            '90d' => [$end->copy()->subMonths(3)->addDay(), $end],
+            '6m' => [$end->copy()->subMonths(6)->addDay(), $end],
+            '12m' => [$end->copy()->subMonths(12)->addDay(), $end],
+            'this_month' => [Carbon::today()->startOfMonth(), Carbon::today()],
+            'last_month' => [Carbon::today()->subMonthNoOverflow()->startOfMonth(), Carbon::today()->subMonthNoOverflow()->endOfMonth()],
+        };
+        $this->socialPreset = $preset;
+        $this->socialFrom = $from->toDateString();
+        $this->socialTo = $to->max($from)->toDateString();
+    }
+
+    public function updatedSocialFrom(): void
+    {
+        $this->socialPreset = 'custom';
+    }
+
+    public function updatedSocialTo(): void
+    {
+        $this->socialPreset = 'custom';
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function socialRange(): array
+    {
+        if (! $this->socialFrom || ! $this->socialTo) {
+            $this->setSocialPeriod(isset(self::AI_PRESETS[$this->socialPreset]) ? $this->socialPreset : '30d');
+        }
+
+        return [min($this->socialFrom, $this->socialTo), max($this->socialFrom, $this->socialTo)];
+    }
+
+    /** Social tab: link or unlink one Sprout Social profile to this client. */
+    public function toggleSproutProfile(int $customerProfileId): void
+    {
+        $p = \App\Models\SproutProfile::where('customer_profile_id', $customerProfileId)->first();
+        if (! $p || ($p->tenant_id && $p->tenant_id !== $this->clientId)) {
+            return;   // missing, or linked to another client: unlink it there first
+        }
+        $p->update(['tenant_id' => $p->tenant_id ? null : $this->clientId]);
+        if ($p->tenant_id && ! \App\Models\SproutProfileDay::where('customer_profile_id', $customerProfileId)->exists()) {
+            // First link: bring in the last year so the tab has history straight away.
+            try {
+                $sync = app(\App\Services\SproutSocial\SproutSocialSync::class);
+                $sync->syncDays(Carbon::today()->subDays(364)->toDateString(), Carbon::today()->toDateString(), [$customerProfileId]);
+                $sync->syncPosts(Carbon::today()->subDays(364)->toDateString(), Carbon::today()->toDateString(), [$customerProfileId]);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Sprout first sync failed', ['profile' => $customerProfileId, 'error' => $e->getMessage()]);
+            }
+        }
+    }
 
     /** Apply a quick period: sets the from/to dates the report uses. */
     public function setAiPeriod(string $preset): void
@@ -357,6 +424,11 @@ class ClientDashboard extends Component
                 $this->loadSearchConsoleSites();
                 $this->loadGa4Properties();
             }
+        }
+
+        // Auto-select the Social tab when ?social is in the URL
+        if (request()->has('social') || request()->query('tab') === 'social') {
+            $this->activeTabIndex = 4;
         }
 
         // Auto-select AI Visibility tab when ?ai-visibility is in the URL
@@ -2576,6 +2648,15 @@ class ClientDashboard extends Component
             'campaignCategories' => $campaignCategories,
             'aiPartOne' => $this->activeTabIndex === 3 && $this->aiVisibilitySection === 'overview'
                 ? \App\Services\AiVisibilityPartOne::forTenant($this->clientId, $this->dashboardData['client']['name'] ?? 'the brand', null, ...$this->aiRange()) : null,
+            'social' => $this->activeTabIndex === 4 ? \App\Services\SproutSocial\SocialReport::forTenant($this->clientId, ...$this->socialRange()) : null,
+            'sproutProfiles' => $this->activeTabIndex === 4 && $this->socialLinkOpen
+                ? \App\Models\SproutProfile::with('tenant:id,name')->orderBy('name')->get()->map(fn ($p) => [
+                    'id' => (int) $p->customer_profile_id, 'name' => $p->name ?: $p->native_name, 'handle' => $p->native_name,
+                    'network' => \App\Services\SproutSocial\SocialReport::network($p->network_type),
+                    'tenantId' => $p->tenant_id, 'tenant' => $p->tenant?->name,
+                ])->sortBy(fn ($p) => [$p['tenantId'] === $this->clientId ? 0 : ($p['tenantId'] ? 2 : 1), $p['name']])->values()->all()
+                : [],
+            'sproutReady' => \App\Services\SproutSocial\SproutSocialSync::configured(),
             'aiTracking' => $this->activeTabIndex === 3 && $this->aiVisibilitySection === 'settings'
                 ? $this->aiTrackingSettingsData() : null,
         ])->layout('layouts.app');
