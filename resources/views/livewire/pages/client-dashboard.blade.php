@@ -43,7 +43,7 @@
                 <div>
                     <div class="micro-label mb-1">{{ __("RB Benchmarks") }}</div>
                     <h1 class="section-title">{{ $dashboardData['client']['name'] }}</h1>
-                    <p class="text-sm text-gray-500 mt-1">{{ $activeTabIndex === 3 ? 'AI visibility report' : ($activeTabIndex === 4 ? 'Semrush AI visibility report' : $periodLabel) }}</p>
+                    <p class="text-sm text-gray-500 mt-1">{{ $activeTabIndex === 3 ? 'AI visibility report' : $periodLabel }}</p>
                 </div>
                 <div class="flex items-center gap-x-3" x-data="{ open: false }">
                     <div class="relative">
@@ -92,13 +92,6 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
                     </svg>
                     AI Visibility
-                </button>
-                <button data-testid="tab-semrush-ai-visibility" wire:click="setActiveTab(4)" @click="history.replaceState(null, '', window.location.pathname + '?semrush-ai-visibility')" class="whitespace-nowrap py-3 px-1 border-b-2 text-sm font-medium transition-colors {{ $activeTabIndex === 4 ? 'border-brand-500 text-brand-400' : 'border-transparent text-gray-500 hover:text-gray-200 hover:border-white/15' }}">
-                    <svg class="w-5 h-5 inline-block me-1.5 -mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" />
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
-                    </svg>
-                    Semrush AI Visibility
                 </button>
             </nav>
         </div>

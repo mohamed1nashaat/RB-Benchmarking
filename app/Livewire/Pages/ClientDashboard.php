@@ -360,10 +360,6 @@ class ClientDashboard extends Component
         }
 
         // Auto-select AI Visibility tab when ?ai-visibility is in the URL
-        if (request()->has('semrush-ai-visibility') || request()->query('tab') === 'semrush-ai-visibility') {
-            $this->activeTabIndex = 4;
-            $this->loadAiVisibilityData();
-        }
         if (request()->has('ai-visibility') || request()->query('tab') === 'ai-visibility') {
             $this->activeTabIndex = 3;
             $this->loadAiVisibilityData();
@@ -384,7 +380,7 @@ class ClientDashboard extends Component
                 $this->loadGa4Properties();
             }
         }
-        if ($index === 3 || $index === 4) {
+        if ($index === 3) {
             if ($this->aiMonths === null) {
                 $this->loadAiVisibilityData();
             }
@@ -2556,7 +2552,7 @@ class ClientDashboard extends Component
         ksort($campaignCategories);
 
         // AI Visibility lazy-load
-        if (in_array($this->activeTabIndex, [3, 4], true) && $this->aiMonths === null) {
+        if ($this->activeTabIndex === 3 && $this->aiMonths === null) {
             $this->loadAiVisibilityData();
         }
 
@@ -2581,9 +2577,6 @@ class ClientDashboard extends Component
                 ? \App\Services\AiVisibilityPartOne::forTenant($this->clientId, $this->dashboardData['client']['name'] ?? 'the brand', null, ...$this->aiRange()) : null,
             'aiCompare' => $this->activeTabIndex === 3 && $this->aiVisibilitySection === 'semrush'
                 ? \App\Services\AiVisibilityPartOne::semrushComparison(\App\Services\AiVisibilityPartOne::inputFor($this->clientId, $this->dashboardData['client']['name'] ?? 'the brand', null, ...$this->aiRange())) : null,
-            // Semrush AI Visibility tab: the same report, visibility sections from Semrush only.
-            'aiSemrush' => $this->activeTabIndex === 4
-                ? \App\Services\AiVisibilityPartOne::build(['source' => 'semrush'] + \App\Services\AiVisibilityPartOne::inputFor($this->clientId, $this->dashboardData['client']['name'] ?? 'the brand', null, ...$this->aiRange())) : null,
             'aiTracking' => $this->activeTabIndex === 3 && $this->aiVisibilitySection === 'settings'
                 ? $this->aiTrackingSettingsData() : null,
         ])->layout('layouts.app');
