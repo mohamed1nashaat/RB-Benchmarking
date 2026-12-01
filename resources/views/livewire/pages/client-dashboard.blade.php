@@ -43,7 +43,7 @@
                 <div>
                     <div class="micro-label mb-1">{{ __("RB Benchmarks") }}</div>
                     <h1 class="section-title">{{ $dashboardData['client']['name'] }}</h1>
-                    <p class="text-sm text-gray-500 mt-1">{{ $activeTabIndex === 3 ? 'AI visibility report' : $periodLabel }}</p>
+                    <p class="text-sm text-gray-500 mt-1">{{ $activeTabIndex === 3 ? 'AI visibility report' : ($activeTabIndex === 4 ? 'Organic social · Sprout Social' : $periodLabel) }}</p>
                 </div>
                 <div class="flex items-center gap-x-3" x-data="{ open: false }">
                     <div class="relative">
@@ -93,6 +93,12 @@
                     </svg>
                     AI Visibility
                 </button>
+                <button data-testid="tab-social" wire:click="setActiveTab(4)" @click="history.replaceState(null, '', window.location.pathname + '?social')" class="whitespace-nowrap py-3 px-1 border-b-2 text-sm font-medium transition-colors {{ $activeTabIndex === 4 ? 'border-brand-500 text-brand-400' : 'border-transparent text-gray-500 hover:text-gray-200 hover:border-white/15' }}">
+                    <svg class="w-5 h-5 inline-block me-1.5 -mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 0 1 .865-.501 48.172 48.172 0 0 0 3.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z" />
+                    </svg>
+                    Social
+                </button>
             </nav>
         </div>
 
@@ -104,6 +110,8 @@
         @include('livewire.pages.client-dashboard.reports-tab', get_defined_vars())
 
         @include('livewire.pages.client-dashboard.ai-visibility-tab', get_defined_vars())
+
+        @include('livewire.pages.client-dashboard.social-tab', get_defined_vars())
 
     @else
         {{-- Error State --}}
