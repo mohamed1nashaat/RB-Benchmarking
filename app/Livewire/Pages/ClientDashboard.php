@@ -103,8 +103,8 @@ class ClientDashboard extends Component
     public function setAiVisibilitySection(string $section): void
     {
         // The report is one page; older links to its former tabs open the report.
-        $section = in_array($section, ['diagnostics', 'competitors', 'research', 'traffic', 'citations'], true) ? 'overview' : $section;
-        if (in_array($section, ['overview', 'settings', 'semrush'], true)) {
+        $section = in_array($section, ['diagnostics', 'competitors', 'research', 'traffic', 'citations', 'semrush'], true) ? 'overview' : $section;
+        if (in_array($section, ['overview', 'settings'], true)) {
             if ($section === 'settings' && !$this->aiSettingsLoaded) {
                 $this->loadGoogleListsForAiTab();
                 $this->aiSettingsLoaded = true;
@@ -2575,8 +2575,6 @@ class ClientDashboard extends Component
             'campaignCategories' => $campaignCategories,
             'aiPartOne' => $this->activeTabIndex === 3 && $this->aiVisibilitySection === 'overview'
                 ? \App\Services\AiVisibilityPartOne::forTenant($this->clientId, $this->dashboardData['client']['name'] ?? 'the brand', null, ...$this->aiRange()) : null,
-            'aiCompare' => $this->activeTabIndex === 3 && $this->aiVisibilitySection === 'semrush'
-                ? \App\Services\AiVisibilityPartOne::semrushComparison(\App\Services\AiVisibilityPartOne::inputFor($this->clientId, $this->dashboardData['client']['name'] ?? 'the brand', null, ...$this->aiRange())) : null,
             'aiTracking' => $this->activeTabIndex === 3 && $this->aiVisibilitySection === 'settings'
                 ? $this->aiTrackingSettingsData() : null,
         ])->layout('layouts.app');

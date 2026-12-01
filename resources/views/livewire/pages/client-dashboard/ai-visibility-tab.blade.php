@@ -96,12 +96,7 @@
                     </div>
                 </div>
             </div>
-            @if($aiVisibilitySection === 'semrush')
-                <button type="button" wire:click="setAiVisibilitySection('overview')" class="btn-secondary">Back to report</button>
-            @else
-                <button type="button" wire:click="setAiVisibilitySection('semrush')" class="btn-secondary" data-testid="ai-compare-semrush">Compare with Semrush</button>
-                <button type="button" wire:click="setAiVisibilitySection('settings')" class="btn-secondary">Data &amp; settings</button>
-            @endif
+            <button type="button" wire:click="setAiVisibilitySection('settings')" class="btn-secondary">Data &amp; settings</button>
         @endif
     </div>
 
@@ -121,10 +116,6 @@
                     @endif
                 </div>
             </div>
-        </div>
-    @elseif($aiVisibilitySection === 'semrush' && ($aiCompare ?? null))
-        <div wire:key="avc-{{ $aiCompare['from'] }}-{{ $aiCompare['to'] }}" data-ai-section="semrush">
-            @include('livewire.pages.client-dashboard.ai-report.semrush-compare', ['cmp' => $aiCompare])
         </div>
     @elseif($aiPartOne)
         <div wire:key="av-{{ $aiPartOne['month'] }}" data-ai-section="report">
