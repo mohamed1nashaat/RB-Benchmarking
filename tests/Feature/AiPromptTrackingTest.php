@@ -141,6 +141,30 @@ class AiPromptTrackingTest extends TestCase
         $this->assertSame(1, app(PromptTracker::class)->seedFromSemrush($t->id, 3));
     }
 
+    public function test_top_questions_are_copied_to_more_countries_without_home_country_ones(): void
+    {
+        $t = Tenant::factory()->create();
+        $add = fn ($q, $v, $cc = 'sa', $active = true) => AiTrackedPrompt::create(['tenant_id' => $t->id, 'prompt' => $q, 'prompt_hash' => AiTrackedPrompt::hashOf($q),
+            'topic' => 'T', 'volume' => $v, 'country' => $cc, 'source' => 'discovery-2026-11', 'active' => $active]);
+        $add('رويال جيلي', 3600);
+        $add('افضل عسل في السعودية', 3000);   // names the home country: not copied
+        $add('عسل مانوكا صيدلية الدواء', 2000); // a Saudi pharmacy chain: not copied
+        $add('عسل السمر', 1600);
+        $add('paused question', 5000, 'sa', false);
+        $add('عسل ابيض', 100);
+
+        $added = app(PromptTracker::class)->copyToCountries($t->id, ['eg', 'AE', 'sa'], 2);
+
+        $this->assertSame(['eg' => 2, 'ae' => 2], $added);
+        $this->assertSame(['رويال جيلي', 'عسل السمر'], AiTrackedPrompt::where('country', 'eg')->orderByDesc('volume')->pluck('prompt')->all());
+        $copy = AiTrackedPrompt::where('country', 'ae')->where('volume', 3600)->first();
+        $this->assertSame(['T', true, 'countries-'.now()->format('Y-m')], [$copy->topic, $copy->active, $copy->source]);
+        // Running it again adds nothing; the home-country rows are untouched.
+        $this->assertSame(['eg' => 0, 'ae' => 0], app(PromptTracker::class)->copyToCountries($t->id, ['eg', 'ae'], 2));
+        $this->assertSame(6, AiTrackedPrompt::where('country', 'sa')->count());
+        $this->artisan('ai:add-countries', ['tenant' => $t->id, 'countries' => ['qa'], '--top' => 1])->expectsOutputToContain('QA: 1 questions added.')->assertSuccessful();
+    }
+
     public function test_report_builds_weekly_kpis_share_of_voice_sources_and_gaps(): void
     {
         $b = fn ($client, $rival) => [['name' => 'Brand', 'client' => true, 'rank' => $client, 'cited' => false], ['name' => 'Rival', 'client' => false, 'rank' => $rival, 'cited' => false]];
