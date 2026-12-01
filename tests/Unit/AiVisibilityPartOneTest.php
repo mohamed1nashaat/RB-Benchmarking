@@ -164,26 +164,38 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertSame(22, substr_count($emptyHtml, 'class="av-eye"'));
     }
 
-    public function test_competitor_sentiment_keeps_the_top_5_and_sums_the_rest(): void
+    public function test_every_card_shows_the_client_and_the_first_5_competitors_only(): void
     {
-        $names = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'];
+        $names = ['Comp1', 'Comp2', 'Comp3', 'Comp4', 'Comp5', 'Comp6', 'Comp7'];
         $comps = array_map(fn ($n) => ['name' => $n, 'domain' => strtolower($n).'.com', 'aliases' => []], $names);
         $runs = [];
         foreach ($names as $i => $n) {
-            // C1 is named 7 times, C7 once; the client once.
+            // Comp1 is named 7 times, Comp7 once; the client once.
             for ($k = 0; $k < 7 - $i; $k++) {
-                $runs[] = ['prompt' => "q$i$k", 'engine' => 'chatgpt', 'run_on' => '2026-10-06', 'mentioned' => $i === 0 && $k === 0, 'cited' => false,
-                    'sentiment' => $i === 0 && $k === 0 ? 'positive' : null, 'sources' => [],
+                $runs[] = ['prompt' => "q$i$k", 'engine' => 'chatgpt', 'run_on' => '2026-10-06', 'country' => 'sa', 'topic' => 'Honey', 'mentioned' => $i === 0 && $k === 0, 'cited' => false,
+                    'sentiment' => $i === 0 && $k === 0 ? 'positive' : null, 'sources' => ['https://'.strtolower($n).'.com/p'],
                     'brands' => [['name' => 'Al Shifa', 'client' => true, 'rank' => $i === 0 && $k === 0 ? 1 : null, 'cited' => false],
-                        ['name' => $n, 'client' => false, 'rank' => 1, 'cited' => false, 'sentiment' => $k % 2 ? 'neutral' : ($i === 6 ? 'negative' : 'positive')]]];
+                        ['name' => $n, 'client' => false, 'rank' => 1, 'cited' => true, 'sentiment' => $k % 2 ? 'neutral' : 'positive']]];
             }
         }
-        $cs = AiVisibilityPartOne::build($this->input(['competitors' => $comps, 'runs' => $runs]))['tracker']['brandSentiment'];
+        // A question naming Comp7 is still branded, though Comp7 is not shown.
+        $runs[] = ['prompt' => 'is comp7 honey good', 'engine' => 'chatgpt', 'run_on' => '2026-10-06', 'country' => 'sa', 'topic' => 'Honey', 'mentioned' => false, 'cited' => false, 'sentiment' => null, 'sources' => [],
+            'brands' => [['name' => 'Comp1', 'client' => false, 'rank' => 1, 'cited' => false]]];
+        $av = AiVisibilityPartOne::build($this->input(['competitors' => $comps, 'runs' => $runs]));
+        $shown = ['Brand', 'Comp1', 'Comp2', 'Comp3', 'Comp4', 'Comp5'];
 
-        $this->assertSame(['Brand', 'C1', 'C2', 'C3', 'C4', 'C5', 'Other competitors (2)'], array_column($cs, 'name'));
-        // C6: 2 rated (1 positive, 1 neutral); C7: 1 rated (negative).
-        $this->assertSame(['pos' => 1, 'neu' => 1, 'neg' => 1, 'men' => 3], array_intersect_key(end($cs), ['pos' => 1, 'neu' => 1, 'neg' => 1, 'men' => 1]));
-        $this->assertSame(['C6', 'C7'], end($cs)['names']);
+        $this->assertSame($shown, array_column($av['brands'], 'name'));
+        $this->assertSame($shown, array_column($av['tracker']['brandSentiment'], 'name'));
+        $this->assertCount(6, $av['visibility']['market']['brands']);
+        $this->assertCount(6, $av['visibility']['market']['bm']);
+        $this->assertCount(6, $av['visibility']['heatM'][0][1]);
+        $this->assertLessThanOrEqual(6, count($av['visibility']['sov']));
+        $this->assertSame(['b0', 'b1', 'b2', 'b3', 'b4', 'b5'], array_keys($av['tracker']['pages']));
+        $this->assertSame(28, $av['visibility']['nonBrandedPrompts']);
+
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
+        $this->assertStringNotContainsString('Comp6', $html);
+        $this->assertStringNotContainsString('Other competitors', $html);
     }
 
     public function test_competitor_sentiment_rates_each_named_brand(): void

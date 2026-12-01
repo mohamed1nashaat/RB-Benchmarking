@@ -120,7 +120,7 @@
         : ($isTrk
             ? 'Weekly AI question tracker: '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' tracked questions in '.$av['monthLabel'].' (runs on '.implode(', ', $V['runDates']).'), from '.implode(', ', array_column($V['llm'], 0)).'. The simulated open model is left out.'
             : 'Semrush AI Visibility exports (being replaced; the tracker has no answers for this month), captured '.$V['captured'].'. For '.$client.': '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' prompts on '.implode(', ', array_column($V['llm'], 0)).'.');
-    $mkSrc = ! $mk ? '' : ($isTrk ? ' All '.count($mk['brands']).' tracked brands are counted.'
+    $mkSrc = ! $mk ? '' : ($isTrk ? ' '.$client.' and its '.(count($mk['brands']) - 1).' main competitors are counted (the first in the Competitors tab order).'
         : ' Brands with a prompt export: '.collect($mk['brands'])->map(fn ($k) => $B[$k]['name'])->implode(', ').'.'.($mk['missing'] ? ' Not included yet: '.implode(', ', $mk['missing']).'.' : ''));
     $menHow = $isTrk
         ? 'Mentions: tracker answers that name '.$client.'. Citations: answers that link to one of '.$client.'\'s pages. Every weekly run counts, so a full month holds about four runs.'
@@ -139,7 +139,7 @@
             'The size of '.$client.'\'s presence in AI answers. Compare it month to month.',
         ],
         'sov' => [
-            $isTrk ? 'Each brand\'s mentions plus citations across every tracker answer this month, divided by the total for all tracked brands. Brands no AI named are left out of the chart.' : 'Each brand\'s mentions plus citations, divided by the total for every tracked brand that has a Semrush summary.',
+            $isTrk ? 'Each brand\'s mentions plus citations across every tracker answer this month, divided by the total for '.$client.' and its main competitors. Brands no AI named are left out of the chart.' : 'Each brand\'s mentions plus citations, divided by the total for every tracked brand that has a Semrush summary.',
             $isTrk ? $semSrc : 'Semrush brand summaries, one per brand (being replaced).'.($V['available'] && $V['sovMissing'] ? ' No summary yet for '.implode(', ', $V['sovMissing']).'.' : ''),
             'How much of the AI conversation '.$client.' owns against competitors.',
         ],
@@ -204,12 +204,12 @@
             'Which topics need content AI will link to.',
         ],
         'csent' => [
-            'A language model rates the tone of every brand named in a tracker answer. Each bar splits that brand\'s rated mentions into positive, neutral and negative; each share is out of that brand\'s rated mentions. The 5 competitors with the most rated mentions get their own row and the rest are summed under Other competitors. Brands no AI named are left out.',
+            'A language model rates the tone of every brand named in a tracker answer. Each bar splits that brand\'s rated mentions into positive, neutral and negative; each share is out of that brand\'s rated mentions. Shows '.$client.' and its main competitors (the first '.\App\Services\AiVisibilityPartOne::MAIN_COMPETITORS.' in the Competitors tab order). Brands no AI named are left out.',
             $trSrc,
             'How AIs talk about competitors compared with '.$client.'.',
         ],
         'sllm' => [
-            $nbHow.' Inside each AI, each brand\'s mentions plus citations divided by the total for '.$client.' and its main competitors: the first '.\App\Services\AiVisibilityPartOne::SOV_LLM_COMPETITORS.' in the Competitors tab order (reorder there to change them).',
+            $nbHow.' Inside each AI, each brand\'s mentions plus citations divided by the total for '.$client.' and its main competitors: the first '.\App\Services\AiVisibilityPartOne::MAIN_COMPETITORS.' in the Competitors tab order (reorder there to change them).',
             $semSrc.$mkSrc,
             'Which model favours which brand.',
         ],
@@ -394,7 +394,7 @@
             </div>
           @endforeach
         </div>
-        <p class="av-note">Positive, neutral and negative mentions, each out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. The 5 most-rated competitors are shown on their own; the rest are summed in one row. Brands the AIs did not name are left out.</p>
+        <p class="av-note">Positive, neutral and negative mentions, each out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
       @else
         <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}</p>
       @endif
@@ -536,7 +536,7 @@
       @if($isTrk)<li><b>The visibility sections come from the weekly AI question tracker</b>: the tracked questions are asked every Monday on ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews and AI Mode, and the full answers are stored. {{ $av['monthLabel'] }} has {{ number_format($V['answers']) }} answers. The simulated open model is left out.</li>
       @else<li><b>The visibility sections come from Semrush AI Visibility</b>, which is being replaced: the weekly tracker has no answers for {{ $av['monthLabel'] }}{{ $V['available'] ? ', so the Semrush capture of '.$V['captured'].' is shown' : '' }}. Competitors without a prompt export appear only in share of voice.</li>@endif
       <li><b>Mention</b>: one answer (one question, one AI source, one country) that names the brand. <b>Citation</b>: a link to a page on the brand's own domain inside an answer.</li>
-      <li><b>Share of voice</b>: the brand's mentions plus citations, divided by the mentions plus citations of all tracked brands{{ $isTrk ? '' : ' with a Semrush summary' }}.</li>
+      <li><b>Share of voice</b>: the brand's mentions plus citations, divided by the mentions plus citations of {{ $client }} and its main competitors (the first {{ \App\Services\AiVisibilityPartOne::MAIN_COMPETITORS }} in the Competitors tab order){{ $isTrk ? '' : ' that have a Semrush summary' }}.</li>
       <li><b>Sentiment</b>: positive mentions divided by all mentions of that brand, from the weekly prompt tracker's answers.</li>
       <li><b>Impressions</b>: how often Google showed {{ $client }}'s site in AI Overviews and AI Mode, from Search Console (observed). Other AI assistants publish no impression counts. Only when a month has no Search Console numbers does the report fall back to Semrush's estimate.</li>
       <li><b>Country</b>: the location the question was asked from, not where a reader sits. The report lists the top 5 by mentions.</li>
