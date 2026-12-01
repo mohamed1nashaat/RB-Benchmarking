@@ -7,7 +7,9 @@
     $client = $av['client'];
     $int = fn ($v) => $v === null ? '—' : number_format(round($v));
     $pct = fn ($v, $d = 1) => $v === null ? '—' : number_format($v * 100, $d).'%';
-    $flag = fn (string $cc) => strlen($cc) === 2 ? implode('', array_map(fn ($c) => mb_chr(127397 + ord($c)), str_split(strtoupper($cc)))) : '';
+    // Country flags are images (flag-icons, public/flags): Windows does not draw flag emoji.
+    $flag = fn (string $cc) => preg_match('/^[a-z]{2}$/', $cc = strtolower($cc)) && is_file(public_path('flags/4x3/'.$cc.'.svg'))
+        ? '<img class="av-flag" src="'.asset('flags/4x3/'.$cc.'.svg').'" alt="" width="18" height="14">' : '';
     $nb = fn ($v) => $v === null ? '—' : $v;
     $isTrk = ($V['source'] ?? null) === 'tracker';
     $noSem = 'No AI answers for '.$av['monthLabel'].': the weekly tracker did not run that month and no Semrush capture covers it.';
@@ -59,7 +61,7 @@
         return $svg.'</svg>';
     };
     $legend = fn (array $items) => implode('', array_map(fn ($d) => '<div><i style="background:'.$d[2].'"></i><span'.(! empty($d[3]) ? ' class="me"' : '').'>'.e($d[0]).'</span><span class="v">'.e($d[1]).'</span></div>', $items));
-    $keys = fn (array $labels) => implode('', array_map(fn ($t, $i) => '<span><i style="background:'.\App\Services\AiVisibilityPartOne::SERIES[$i % 6].'"></i>'.e($t).'</span>', $labels, array_keys($labels)));
+    $keys = fn (array $labels, array $before = []) => implode('', array_map(fn ($t, $i) => '<span><i style="background:'.\App\Services\AiVisibilityPartOne::SERIES[$i % 6].'"></i>'.($before[$i] ?? '').e($t).'</span>', $labels, array_keys($labels)));
 
     $niceMax = function ($v) {
         if ($v <= 0) return 1;
@@ -306,13 +308,13 @@
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Mentions by country</p><p class="av-ms">Top 5, share of {{ $client }} mentions</p></div>{!! $eye('cmen') !!}</div>
         @if($V['available'] && $V['countries'])
-          <div class="av-list">@foreach($V['countries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[2]) }}</span><span class="p">{{ $pct($c[3]) }}</span></div>@endforeach</div>
+          <div class="av-list">@foreach($V['countries'] as $c)<div class="av-li"><span class="fg">{!! $flag($c[0]) !!}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[2]) }}</span><span class="p">{{ $pct($c[3]) }}</span></div>@endforeach</div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Citations by country</p><p class="av-ms">Same top 5, share of {{ $client }} citations</p></div>{!! $eye('ccit') !!}</div>
         @if($V['available'] && $V['countries'])
-          <div class="av-list">@foreach($V['countries'] as $c)<div class="av-li"><span class="fg">{{ $flag($c[0]) }}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[4]) }}</span><span class="p">{{ $pct($c[5]) }}</span></div>@endforeach</div>
+          <div class="av-list">@foreach($V['countries'] as $c)<div class="av-li"><span class="fg">{!! $flag($c[0]) !!}</span><span>{{ $c[1] }}</span><span class="n">{{ $int($c[4]) }}</span><span class="p">{{ $pct($c[5]) }}</span></div>@endforeach</div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
@@ -344,18 +346,18 @@
         @if($mk)<div class="av-bars">{!! $bars(array_map(fn ($r) => [$B[$r[0]]['name'], $r[1], $r[0]], $mk['bc']), $pct, ['me' => fn ($r) => $r[2] === 'b0']) !!}</div>{!! $marketNote !!}@else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
     </div>
-    @php $cNames = $mk ? array_map(fn ($c) => $flag($c[0]).' '.$c[1], $mk['countries']) : []; @endphp
+    @php $cNames = $mk ? array_map(fn ($c) => $c[1], $mk['countries']) : []; $cFlags = $mk ? array_map(fn ($c) => $flag($c[0]), $mk['countries']) : []; @endphp
     <div class="av-mod">
       <div class="av-mh"><div><p class="av-mt">Top countries by mentions</p><p class="av-ms">Each brand's mentions in the 5 countries with the most mentions overall</p></div>{!! $eye('tcm') !!}</div>
       @if($mk && $mk['countries'])
-        <div class="av-keys">{!! $keys($cNames) !!}</div>
+        <div class="av-keys">{!! $keys($cNames, $cFlags) !!}</div>
         <div class="av-tw"><div class="av-chart av-wide" {!! $tip !!}>{!! $grouped($mk['brands'], $cNames, $mk['cbm'], false) !!}{!! $tipBox !!}</div></div>{!! $marketNote !!}
       @else<p class="av-note">{{ $noSem }}</p>@endif
     </div>
     <div class="av-mod">
       <div class="av-mh"><div><p class="av-mt">Top countries by citations</p><p class="av-ms">Each brand's citations in the same 5 countries</p></div>{!! $eye('tcc') !!}</div>
       @if($mk && $mk['countries'])
-        <div class="av-keys">{!! $keys($cNames) !!}</div>
+        <div class="av-keys">{!! $keys($cNames, $cFlags) !!}</div>
         <div class="av-tw"><div class="av-chart av-wide" {!! $tip !!}>{!! $grouped($mk['brands'], $cNames, $mk['cbc'], false) !!}{!! $tipBox !!}</div></div>{!! $marketNote !!}
       @else<p class="av-note">{{ $noSem }}</p>@endif
     </div>
