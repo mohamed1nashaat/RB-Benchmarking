@@ -60,7 +60,7 @@
                 <tbody>
                 @foreach($at['prompts'] as $p)
                     <tr wire:key="aitp-{{ $p->id }}" style="{{ $p->active ? '' : 'opacity:.5' }}">
-                        <td class="wrap"><span dir="auto">{{ $p->prompt }}</span><br><span class="air-tag" dir="auto">{{ $p->topic ? $p->topic.' · ' : '' }}{{ $p->source === 'semrush' ? 'from Semrush' : (str_starts_with((string) $p->source, 'discovery') ? 'picked from real search and AI data' : 'added manually') }}{{ $p->active ? '' : ' · paused' }}</span></td>
+                        <td class="wrap"><span dir="auto">{{ $p->prompt }}</span><br><span class="air-tag" dir="auto">{{ $p->topic ? $p->topic.' · ' : '' }}{{ $p->source === 'semrush' ? 'from Semrush' : (str_starts_with((string) $p->source, 'discovery') ? 'picked from real search and AI data' : (str_starts_with((string) $p->source, 'countries') ? 'top question, also asked from this country (volume is Saudi search)' : 'added manually')) }}{{ $p->active ? '' : ' · paused' }}</span></td>
                         <td>{{ $p->country ? strtoupper($p->country) : '—' }}</td>
                         <td>{{ $p->volume ? number_format($p->volume) : '—' }}</td>
                         <td style="white-space:nowrap;text-align:right">
@@ -81,7 +81,7 @@
 @php $pc = fn ($v) => $v === null ? '—' : round($v * 100).'%'; @endphp
 <div class="card p-5 mt-4" data-testid="ai-location-check">
     <h3 class="text-base font-semibold tracking-tight text-white">Location check</h3>
-    <p class="text-xs text-gray-500 mt-1 leading-relaxed max-w-3xl">Questions are asked from Saudi Arabia. "Country carried" is the share of answers whose request actually carried that country (stored per answer from 23 Nov 2026). The other columns are evidence in the answers themselves over the last 30 days: links to Saudi (.sa) sites, prices in riyals, and Saudi cities or shops named. A source with the country set but few local signs is answering mostly from general knowledge.</p>
+    <p class="text-xs text-gray-500 mt-1 leading-relaxed max-w-3xl">For the questions asked from Saudi Arabia. "Country carried" is the share of answers whose request actually carried that country (stored per answer from 23 Nov 2026). The other columns are evidence in the answers themselves over the last 30 days: links to Saudi (.sa) sites, prices in riyals, and Saudi cities or shops named. A source with the country set but few local signs is answering mostly from general knowledge.</p>
     @if($at['location'])
         <div style="overflow:auto;margin-top:12px;border:1px solid var(--ai-border);border-radius:8px">
             <table class="data-table">

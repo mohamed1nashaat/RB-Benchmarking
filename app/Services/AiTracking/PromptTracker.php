@@ -193,6 +193,40 @@ class PromptTracker
     }
 
     /**
+     * Asks the client's top questions from more countries: copies the $top active questions with the most
+     * search volume from $from (the home country) to each of $countries, as new active questions with the
+     * same topic and volume. Questions that name a place, shop or currency of the home country (for
+     * example "best honey in Saudi Arabia") are left out, since they make no sense from elsewhere.
+     *
+     * @return array<string, int> questions added per country
+     */
+    public function copyToCountries(int $tenantId, array $countries, int $top = 50, string $from = 'sa'): array
+    {
+        $signs = LocationCheck::SIGNS[$from] ?? null;
+        $local = fn (string $q) => $signs && (preg_match($signs['place'], $q) || preg_match($signs['money'], $q));
+        $source = AiTrackedPrompt::where('tenant_id', $tenantId)->where('active', true)->where('country', $from)
+            ->orderByDesc('volume')->orderBy('id')->get()
+            ->reject(fn ($p) => $local($p->prompt))->take($top);
+
+        $added = [];
+        foreach (array_unique(array_map('strtolower', $countries)) as $cc) {
+            if (strlen($cc) !== 2 || $cc === $from) {
+                continue;
+            }
+            $added[$cc] = 0;
+            foreach ($source as $p) {
+                $row = AiTrackedPrompt::firstOrCreate(
+                    ['tenant_id' => $tenantId, 'prompt_hash' => $p->prompt_hash, 'country' => $cc],
+                    ['prompt' => $p->prompt, 'topic' => $p->topic, 'volume' => $p->volume, 'source' => 'countries-'.Carbon::today()->format('Y-m'), 'active' => true]
+                );
+                $added[$cc] += $row->wasRecentlyCreated ? 1 : 0;
+            }
+        }
+
+        return $added;
+    }
+
+    /**
      * Creates the profile if needed and copies the client's Semrush prompts in,
      * one per topic first (largest topics first), up to $limit active prompts.
      *
@@ -224,9 +258,8 @@ class PromptTracker
                 break;
             }
             $prompt = AiTrackedPrompt::firstOrCreate(
-                ['tenant_id' => $tenantId, 'prompt_hash' => AiTrackedPrompt::hashOf($p['prompt'])],
-                ['prompt' => trim($p['prompt']), 'topic' => $p['topic_name'] ?? null, 'volume' => $p['topic_volume'] ?? null,
-                    'country' => strlen($p['country'] ?? '') === 2 ? strtolower($p['country']) : null, 'source' => 'semrush', 'active' => true]
+                ['tenant_id' => $tenantId, 'prompt_hash' => AiTrackedPrompt::hashOf($p['prompt']), 'country' => strlen($p['country'] ?? '') === 2 ? strtolower($p['country']) : null],
+                ['prompt' => trim($p['prompt']), 'topic' => $p['topic_name'] ?? null, 'volume' => $p['topic_volume'] ?? null, 'source' => 'semrush', 'active' => true]
             );
             $added += $prompt->wasRecentlyCreated ? 1 : 0;
         }

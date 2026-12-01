@@ -825,9 +825,10 @@ class ClientDashboard extends Component
     {
         $this->validate(['aiNewPrompt' => 'required|string|min:3|max:500', 'aiNewPromptCountry' => 'nullable|alpha|size:2']);
         $this->aiTrackingProfile();
+        // One row per question and asking country: the same question can be tracked from several countries.
         \App\Models\AiTrackedPrompt::firstOrCreate(
-            ['tenant_id' => $this->clientId, 'prompt_hash' => \App\Models\AiTrackedPrompt::hashOf($this->aiNewPrompt)],
-            ['prompt' => trim($this->aiNewPrompt), 'country' => $this->aiNewPromptCountry ? strtolower($this->aiNewPromptCountry) : null, 'source' => 'manual', 'active' => true]
+            ['tenant_id' => $this->clientId, 'prompt_hash' => \App\Models\AiTrackedPrompt::hashOf($this->aiNewPrompt), 'country' => $this->aiNewPromptCountry ? strtolower($this->aiNewPromptCountry) : null],
+            ['prompt' => trim($this->aiNewPrompt), 'source' => 'manual', 'active' => true]
         )->update(['active' => true]);
         $this->aiNewPrompt = '';
     }

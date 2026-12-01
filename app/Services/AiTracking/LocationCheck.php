@@ -14,10 +14,12 @@ class LocationCheck
 {
     /** Local signs per country: site endings, currency, places and shops. */
     public const SIGNS = [
-        'sa' => ['tld' => '/\.sa$/', 'money' => '/ريال|ر\.س|\bSAR\b|riyal/iu', 'place' => '/السعودي|المملكة|الرياض|جدة|الدمام|مكة المكرمة|أبها|الطائف|Saudi|KSA|Riyadh|Jeddah|Dammam|Makkah|Mecca|صيدليات النهدي|النهدي|Nahdi|صيدلية الدواء|Al-?Dawaa|بنده|Panda|التميمي|Tamimi|الدانوب|Danube|العثيم|Othaim|noon\.com|Salla/iu'],
+        'sa' => ['tld' => '/\.sa$/', 'money' => '/ريال|ر\.س|\bSAR\b|riyal/iu', 'place' => '/السعودي|المملكة|الرياض|جدة|الدمام|مكة|المدينة المنورة|أبها|الطائف|Saudi|KSA|Riyadh|Jeddah|Dammam|Makkah|Mecca|صيدليات النهدي|النهدي|Nahdi|صيدلية الدواء|Al-?Dawaa|بنده|Panda|التميمي|Tamimi|الدانوب|Danube|العثيم|Othaim|noon\.com|Salla/iu'],
         'ae' => ['tld' => '/\.ae$/', 'money' => '/درهم|AED|dirham/iu', 'place' => '/الإمارات|دبي|أبوظبي|الشارقة|UAE|Dubai|Abu Dhabi|Sharjah|Carrefour UAE|Lulu/iu'],
         'kw' => ['tld' => '/\.kw$/', 'money' => '/دينار كويتي|KWD/iu', 'place' => '/الكويت|Kuwait/iu'],
-        'eg' => ['tld' => '/\.eg$/', 'money' => '/جنيه|EGP/iu', 'place' => '/مصر|القاهرة|Egypt|Cairo/iu'],
+        'eg' => ['tld' => '/\.eg$/', 'money' => '/جنيه|EGP/iu', 'place' => '/مصر|القاهرة|الإسكندرية|Egypt|Cairo|Alexandria/iu'],
+        'qa' => ['tld' => '/\.qa$/', 'money' => '/ريال قطري|QAR/iu', 'place' => '/قطر|الدوحة|Qatar|Doha/iu'],
+        'jo' => ['tld' => '/\.jo$/', 'money' => '/دينار أردني|دينار اردني|JOD/iu', 'place' => '/الأردن|الاردن|عمّان|عمان|Jordan|Amman/iu'],
     ];
 
     /** @return array<int, array{engine: string, label: string, method: string, answers: int, set: ?float, sites: ?float, money: ?float, places: ?float}> */
