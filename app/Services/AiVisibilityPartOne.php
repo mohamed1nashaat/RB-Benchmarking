@@ -42,8 +42,11 @@ class AiVisibilityPartOne
         'chatgpt' => 'ChatGPT', 'perplexity' => 'Perplexity', 'claude' => 'Claude', 'copilot' => 'Copilot',
     ];
 
-    /** Competitors shown in "Share of voice by LLM": the first ones in the Competitors tab order. */
-    public const SOV_LLM_COMPETITORS = 5;
+    /** Competitors every card shows: the first ones in the Competitors tab order (reorder there to change them). */
+    public const MAIN_COMPETITORS = 5;
+
+    /** Kept for older callers: "Share of voice by LLM" uses the same main competitors. */
+    public const SOV_LLM_COMPETITORS = self::MAIN_COMPETITORS;
 
     private const ASSISTANTS = ['ChatGPT', 'Gemini', 'Perplexity', 'Claude', 'Copilot', 'DeepSeek'];
 
@@ -115,9 +118,11 @@ class AiVisibilityPartOne
         }
         $inPeriod = $range ? fn ($d) => $d >= $range['from'] && $d <= $range['to'] : fn ($d) => str_starts_with((string) $d, $ym);
 
-        $brands = self::brands($in);
+        // Cards show the client and its main competitors only; a question naming any tracked brand still counts as branded.
+        $all = self::brands($in);
+        $brands = self::main($all);
         $sem = self::semrushFor($in['semrush'] ?? [], $ym, $brands);
-        $nonBranded = fn (string $prompt) => ! self::isBranded($prompt, $brands);
+        $nonBranded = fn (string $prompt) => ! self::isBranded($prompt, $all);
 
         $out = [
             'month' => $ym,
@@ -182,14 +187,15 @@ class AiVisibilityPartOne
      */
     public static function semrushComparison(array $in): array
     {
-        $brands = self::brands($in);
+        $all = self::brands($in);
+        $brands = self::main($all);
         $B = collect($brands)->keyBy('key');
         $today = Carbon::parse($in['today'] ?? 'today');
         $from = $in['from'] ?: $today->copy()->subDays(29)->toDateString();
         $to = $in['to'] ?: $today->toDateString();
         [$from, $to] = [min($from, $to), max($from, $to)];
         $inPeriod = fn ($d) => $d >= $from && $d <= $to;
-        $nonBranded = fn (string $p) => ! self::isBranded($p, $brands);
+        $nonBranded = fn (string $p) => ! self::isBranded($p, $all);
 
         $latest = collect($in['semrush'] ?? [])->max('report_month');
         $sem = $latest ? self::semrushFor($in['semrush'], $latest, $brands) : ['available' => false, 'byBrand' => []];
@@ -303,6 +309,12 @@ class AiVisibilityPartOne
         ];
 
         return $out;
+    }
+
+    /** The client and the first MAIN_COMPETITORS competitors (brands() keeps the Competitors tab order). */
+    private static function main(array $brands): array
+    {
+        return array_slice($brands, 0, 1 + self::MAIN_COMPETITORS);
     }
 
     /** Client first, then competitors, each with a fixed colour and its Semrush key. */
@@ -442,7 +454,7 @@ class AiVisibilityPartOne
         $llm = $rows->groupBy('llm')->map(fn ($g, $l) => [self::llmLabel($l), $count($g, 'b0', 'm') / $menTotal, $count($g, 'b0', 'c') / $citTotal, $count($g, 'b0', 'm')])
             ->sortByDesc(3)->values()->map(fn ($r) => array_slice($r, 0, 3))->all();
 
-        // Share of voice: each brand's mentions + citations over all tracked brands', every answer.
+        // Share of voice: each brand's mentions + citations over the client and its main competitors', every answer.
         $sv = $keys->mapWithKeys(fn ($k) => [$k => ['mv' => $count($rows, $k, 'm'), 'cv' => $count($rows, $k, 'c')]]);
         $tm = max(1, $sv->sum('mv'));
         $tc = max(1, $sv->sum('cv'));
@@ -468,8 +480,8 @@ class AiVisibilityPartOne
                 return [$t, $keys->map(fn ($k) => $count($g, $k, $f) / $n)->all()];
             })->values()->all();
         };
-        // Share of voice by AI: the client and its main competitors only (the first SOV_LLM_COMPETITORS in the Competitors tab order).
-        $focus = $keys->take(1 + self::SOV_LLM_COMPETITORS)->values();
+        // Share of voice by AI: the client and its main competitors only (the first MAIN_COMPETITORS in the Competitors tab order).
+        $focus = $keys->take(1 + self::MAIN_COMPETITORS)->values();
         $sovLlm = $nbRows->groupBy('llm')->sortByDesc(fn ($g) => $g->count())->mapWithKeys(function ($g, $l) use ($focus, $mc) {
             $v = $focus->mapWithKeys(fn ($k) => [$k => $mc($g, $k)]);
 
@@ -645,7 +657,7 @@ class AiVisibilityPartOne
             'heatM' => $heat('m'),
             'heatC' => $heat('c'),
             'sovLlm' => $sovLlm,
-            'sovLlmBrands' => $withPrompts->pluck('key')->take(1 + self::SOV_LLM_COMPETITORS)->values()->all(),
+            'sovLlmBrands' => $withPrompts->pluck('key')->take(1 + self::MAIN_COMPETITORS)->values()->all(),
         ];
     }
 
@@ -697,15 +709,6 @@ class AiVisibilityPartOne
 
             return $t ? ['key' => $b['key'], 'name' => $b['name'], 'client' => $b['client'], 'pos' => $t['pos'], 'neu' => $t['neu'], 'neg' => $t['neg'], 'men' => $t['men'], 's' => $t['pos'] / $t['men']] : null;
         })->filter()->sortBy([fn ($a, $b) => $b['client'] <=> $a['client'], fn ($a, $b) => $b['men'] <=> $a['men']])->values();
-        // The client, its 5 most-rated competitors, and every other competitor summed into one row.
-        $rest = $brandTone->where('client', false)->slice(self::SOV_LLM_COMPETITORS);
-        $brandTone = $brandTone->where('client', true)->merge($brandTone->where('client', false)->take(self::SOV_LLM_COMPETITORS))->values();
-        if ($rest->isNotEmpty()) {
-            $sum = fn ($f) => $rest->sum($f);
-            $brandTone->push(['key' => 'other', 'name' => 'Other competitors ('.$rest->count().')', 'client' => false, 'other' => true,
-                'pos' => $sum('pos'), 'neu' => $sum('neu'), 'neg' => $sum('neg'), 'men' => $sum('men'), 's' => $sum('pos') / max(1, $sum('men')),
-                'names' => $rest->pluck('name')->all()]);
-        }
         $brandTone = $brandTone->all();
 
         return [
@@ -902,7 +905,7 @@ class AiVisibilityPartOne
             ['Market and competitors', 'Brand shares, top countries',
                 ! $v['available'] ? 'no' : ($missing ? 'part' : 'ok'),
                 $status,
-                ! $v['available'] ? $none : ($missing ? 'No prompt export yet for '.self::list($missing).'. ' : '').'Counts non-branded questions only'.($isTrk ? ', all '.count($d['brands']).' tracked brands.' : '.'),
+                ! $v['available'] ? $none : ($missing ? 'No prompt export yet for '.self::list($missing).'. ' : '').'Counts non-branded questions only'.($isTrk ? ', '.$d['client'].' and its '.(count($d['brands']) - 1).' main competitors.' : '.'),
                 $stack(array_merge([$trackerTag], $retire, ['MySQL']))],
             ['Topics', 'Topic by brand tables',
                 ! $v['available'] ? 'no' : 'part',
