@@ -539,7 +539,9 @@ class AiVisibilityPartOne
         $pages = collect($brands)->filter(fn ($b) => $b['domain'])->mapWithKeys(function ($b) use ($runs) {
             $links = $runs->flatMap(fn ($r) => collect($r['sources'] ?? [])
                 ->filter(fn ($x) => AnswerAnalyzer::sameSite((string) ($x['domain'] ?? parse_url((string) ($x['url'] ?? ''), PHP_URL_HOST) ?? ''), $b['domain']))
-                ->map(fn ($x) => self::pageKey((string) ($x['url'] ?? '')))->filter()
+                // A link through a redirect (Google's /goto, Vertex) hides the page: count it as the brand's site itself.
+                ->map(fn ($x) => AnswerAnalyzer::sameSite((string) parse_url((string) ($x['url'] ?? ''), PHP_URL_HOST), $b['domain'])
+                    ? self::pageKey((string) ($x['url'] ?? '')) : preg_replace('/^www\./', '', strtolower($b['domain'])))->filter()
                 ->unique(fn ($u) => self::pageGroup($u))->values());
             // The same article under different slugs counts once; it is shown by its most linked address.
             $hits = $links->groupBy(fn ($u) => self::pageGroup($u))->map(fn ($g) => [$g->countBy()->sortDesc()->keys()->first(), $g->count()])->sortByDesc(1);

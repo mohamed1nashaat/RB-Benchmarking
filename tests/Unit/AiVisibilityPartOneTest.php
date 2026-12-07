@@ -243,6 +243,8 @@ class AiVisibilityPartOneTest extends TestCase
             $run([$src('https://store.brand.com/ar/blog/عسل-السدر/a-12?utm_source=openai'), $src('https://store.brand.com/ar/blog/-/a-12'), $src('https://www.rival.com/products/sidr/')]),
             $run([$src('https://store.brand.com/ar/blog/عسل-السدر/a-12'), $src('https://store.brand.com/en'), $src('https://rival.com/products/sidr'), $src('https://wikipedia.org/wiki/Honey')]),
             $run([$src('https://rival.com/')]),
+            // A Google redirect whose source names the rival's site counts as the rival's site itself.
+            $run([['url' => 'https://google.com/goto?url=CAES-abc', 'domain' => 'rival.com', 'title' => 'Rival']]),
             // Outside the period: not counted.
             $run([$src('https://quiet.com/old')], '2026-10-06'),
         ];
@@ -251,7 +253,7 @@ class AiVisibilityPartOneTest extends TestCase
 
         $this->assertSame(3, $p['b0']['total']);
         $this->assertEquals([['store.brand.com/ar/blog/عسل-السدر/a-12', 2, 2 / 3], ['store.brand.com/en', 1, 1 / 3]], $p['b0']['pages']);
-        $this->assertEquals([['rival.com/products/sidr', 2, 2 / 3], ['rival.com', 1, 1 / 3]], $p['b1']['pages']);
+        $this->assertEquals([['rival.com/products/sidr', 2, 2 / 4], ['rival.com', 2, 2 / 4]], $p['b1']['pages']);
         $this->assertSame(['total' => 0, 'pages' => []], $p['b2']);
 
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
