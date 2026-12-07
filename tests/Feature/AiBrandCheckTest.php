@@ -173,6 +173,11 @@ class AiBrandCheckTest extends TestCase
         $this->assertSame('none', AiBrandCheck::where(['brand' => 'Al Shifa', 'engine' => 'chatgpt', 'mode' => 'memory', 'language' => 'en'])->value('location'));
         $this->assertStringContainsString('«عسل الشفاء»', AiBrandCheck::where(['brand' => 'Al Shifa', 'language' => 'ar'])->value('prompt'));
         $this->assertLessThanOrEqual(500, mb_strlen(BrandKnowledgeCheck::prompt('عسل الشفاء', 'ar')));
+        // The question fits the client's business: honey stays the default; real estate and cars get their own.
+        $this->assertStringContainsString('honey brand', BrandKnowledgeCheck::prompt('X', 'en'));
+        $this->assertStringContainsString('real estate project or developer "Diyar Al Haram"', BrandKnowledgeCheck::prompt('Diyar Al Haram', 'en', 'real_estate'));
+        $this->assertStringContainsString('علامة السيارات «تسلا»', BrandKnowledgeCheck::prompt('تسلا', 'ar', 'automotive'));
+        $this->assertStringNotContainsString('honey', BrandKnowledgeCheck::prompt('Tesla', 'en', 'automotive'));
 
         $sum = BrandKnowledgeCheck::summary($t->id);
         $this->assertSame('Al Shifa', $sum[0]['brand']);
