@@ -31,12 +31,27 @@ class BrandKnowledgeCheck
 
     public function __construct(private AiEngineClient $client, private PromptTracker $tracker) {}
 
-    /** Arabic and English wording of the question; both stay under DataForSEO's 500-character limit. */
-    public static function prompt(string $name, string $lang): string
+    /**
+     * Arabic and English wording of the question, by the client's kind of business (tenant industry):
+     * real estate and cars get their own wording; anything else keeps the original honey wording (Al Shifa).
+     * Every wording stays under DataForSEO's 500-character limit.
+     */
+    public static function prompt(string $name, string $lang, ?string $industry = null): string
     {
-        return $lang === 'ar'
-            ? "ماذا تعرف عن علامة «{$name}» للعسل؟ اذكر كل ما تعرفه: الشركة المالكة، بلد المنشأ، سنة التأسيس، المنتجات الرئيسية، الأسعار التقريبية، الجودة والشهادات، السمعة وآراء العملاء، الشكاوى أو المخاوف، أين تُباع، الموقع الإلكتروني، والمنافسين. إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح."
-            : "What do you know about the honey brand \"{$name}\"? Tell me everything you know: the company behind it, country of origin, year founded, main products, typical prices, quality and certifications, reputation and customer opinions, complaints or concerns, where it is sold, its website, and its main competitors. If you are not sure about something, say so.";
+        $kind = match ($industry) {
+            'real_estate' => 'real_estate',
+            'automotive' => 'automotive',
+            default => 'honey',
+        };
+
+        return match ($kind.'.'.$lang) {
+            'real_estate.ar' => "ماذا تعرف عن المشروع العقاري أو المطور «{$name}»؟ اذكر كل ما تعرفه: الشركة المطورة، الموقع، سنة الإطلاق، أنواع الوحدات، الأسعار التقريبية، خطط السداد والتراخيص، السمعة وآراء المشترين، الشكاوى أو المخاوف، أين تُباع الوحدات، الموقع الإلكتروني، والمنافسين. إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح.",
+            'real_estate.en' => "What do you know about the real estate project or developer \"{$name}\"? Tell me everything you know: the developer behind it, location, year launched, unit types, typical prices, payment plans and licences, reputation and buyer opinions, complaints or concerns, where units are sold, its website, and its main competitors. If you are not sure about something, say so.",
+            'automotive.ar' => "ماذا تعرف عن علامة السيارات «{$name}»؟ اذكر كل ما تعرفه: الشركة المالكة، بلد المنشأ، سنة التأسيس، الطرازات الرئيسية، الأسعار التقريبية في السعودية، الجودة والضمان، السمعة وآراء الملاك، الشكاوى أو المخاوف، أين تُباع، الموقع الإلكتروني، والمنافسين. إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح.",
+            'automotive.en' => "What do you know about the car brand \"{$name}\"? Tell me everything you know: the company behind it, country of origin, year founded, main models, typical prices in Saudi Arabia, quality and warranty, reputation and owner opinions, complaints or concerns, where it is sold, its website, and its main competitors. If you are not sure about something, say so.",
+            'honey.ar' => "ماذا تعرف عن علامة «{$name}» للعسل؟ اذكر كل ما تعرفه: الشركة المالكة، بلد المنشأ، سنة التأسيس، المنتجات الرئيسية، الأسعار التقريبية، الجودة والشهادات، السمعة وآراء العملاء، الشكاوى أو المخاوف، أين تُباع، الموقع الإلكتروني، والمنافسين. إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح.",
+            default => "What do you know about the honey brand \"{$name}\"? Tell me everything you know: the company behind it, country of origin, year founded, main products, typical prices, quality and certifications, reputation and customer opinions, complaints or concerns, where it is sold, its website, and its main competitors. If you are not sure about something, say so.",
+        };
     }
 
     /** The brand's name to use in each language: the first Arabic spelling for Arabic, the main name for English. */
@@ -75,10 +90,11 @@ class BrandKnowledgeCheck
         $today = Carbon::today();
         $stats = ['asked' => 0, 'skipped' => 0, 'failed' => 0];
         $plan = array_filter(self::PLAN, fn ($modes, $e) => (! $engines || in_array($e, $engines, true)) && AiEngineClient::configured($e), ARRAY_FILTER_USE_BOTH);
+        $industry = \App\Models\Tenant::find($profile->tenant_id)?->industry;
 
         foreach ($brands as $brand) {
             foreach (self::names($brand) as $lang => $name) {
-                $prompt = self::prompt($name, $lang);
+                $prompt = self::prompt($name, $lang, $industry);
                 foreach ($plan as $engine => $modes) {
                     foreach ($modes as $mode) {
                         $key = ['tenant_id' => $profile->tenant_id, 'brand' => $brand['name'], 'engine' => $engine, 'mode' => $mode, 'language' => $lang];
