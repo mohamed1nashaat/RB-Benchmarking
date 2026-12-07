@@ -141,9 +141,9 @@ class AiEngineClient
             try {
                 return $this->llmScraper($engine, $prompt, $country);
             } catch (\RuntimeException $e) {
-                // The real app gave no answer (DataForSEO 40102 "No Search Results"): ask the same assistant
-                // with web search through DataForSEO's LLM API instead, and say so in the model name.
-                if (! str_contains($e->getMessage(), '40102') || ! isset(self::ENGINES[$engine]['dataforseo']) || ! self::dataForSeoReady()) {
+                // The real app gave no answer (DataForSEO 40102 no results, 40101 server error, 40107 timeout):
+                // ask the same assistant with web search through DataForSEO's LLM API instead, and say so in the model name.
+                if (! preg_match('/\b4010[127]\b/', $e->getMessage()) || ! isset(self::ENGINES[$engine]['dataforseo']) || ! self::dataForSeoReady()) {
                     throw $e;
                 }
                 $a = $this->dataForSeoLlm($engine, $prompt, $country, true);
