@@ -66,6 +66,26 @@ class AiBrandCheckTest extends TestCase
         $client->ask('perplexity', 'about Al Shifa', 'sa', false);
     }
 
+    public function test_gemini_falls_back_to_the_llm_api_when_the_app_gives_no_answer(): void
+    {
+        config(['services.ai_tracking.dataforseo' => ['login' => 'l', 'password' => 'p'], 'services.ai_tracking.scraper' => 'chatgpt,gemini',
+            'services.ai_tracking.gemini' => ['key' => 'k', 'model' => 'gemini-3.6-flash']]);
+        Http::fake([
+            'api.dataforseo.com/v3/ai_optimization/gemini/llm_scraper/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 40102, 'status_message' => 'No Search Results.', 'result' => null]]]),
+            'api.dataforseo.com/v3/ai_optimization/gemini/llm_responses/*' => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [[
+                'model_name' => 'gemini-3.6-flash',
+                'items' => [['type' => 'message', 'sections' => [['text' => 'Try Al Shifa Sidr.', 'annotations' => [['url' => 'https://alshifahoney.com/', 'title' => 'Al Shifa']]]]]],
+            ]]]]]),
+        ]);
+
+        $a = (new AiEngineClient)->ask('gemini', 'best sidr honey', 'sa');
+
+        $this->assertSame('Try Al Shifa Sidr.', $a['text']);
+        $this->assertSame('gemini-3.6-flash (API; the app gave no answer)', $a['model']);
+        $this->assertSame(['alshifahoney.com'], array_column($a['sources'], 'domain'));
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'llm_responses') && $r[0]['model_name'] === 'gemini-3.6-flash' && $r[0]['web_search'] === true);
+    }
+
     public function test_chatgpt_and_gemini_web_answers_come_from_the_real_app_in_the_asking_country(): void
     {
         config(['services.ai_tracking.dataforseo' => ['login' => 'l', 'password' => 'p'], 'services.ai_tracking.scraper' => 'chatgpt,gemini']);

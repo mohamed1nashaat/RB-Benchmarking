@@ -138,7 +138,18 @@ class AiEngineClient
 
         // Memory mode (search off) needs the API: the real app decides for itself when to search.
         if ($web && self::viaScraper($engine)) {
-            return $this->llmScraper($engine, $prompt, $country);
+            try {
+                return $this->llmScraper($engine, $prompt, $country);
+            } catch (\RuntimeException $e) {
+                // The real app gave no answer (DataForSEO 40102 "No Search Results"): ask the same assistant
+                // with web search through DataForSEO's LLM API instead, and say so in the model name.
+                if (! str_contains($e->getMessage(), '40102') || ! isset(self::ENGINES[$engine]['dataforseo']) || ! self::dataForSeoReady()) {
+                    throw $e;
+                }
+                $a = $this->dataForSeoLlm($engine, $prompt, $country, true);
+
+                return ['model' => $a['model'].' (API; the app gave no answer)'] + $a;
+            }
         }
         if (self::viaDataForSeo($engine)) {
             return isset(self::ENGINES[$engine]['serp'])
