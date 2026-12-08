@@ -92,6 +92,7 @@ class AiPromptTrackingTest extends TestCase
 
     public function test_search_volumes_are_fetched_per_asking_country(): void
     {
+        \Illuminate\Support\Sleep::fake();
         config(['services.ai_tracking.dataforseo' => ['login' => 'l', 'password' => 'p']]);
         Http::fake(['api.dataforseo.com/*' => fn ($req) => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [
             ['keyword' => 'best sidr honey', 'search_volume' => $req[0]['location_code'] === 2682 ? 880 : 90],
