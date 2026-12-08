@@ -8,6 +8,7 @@
   --ok: #22C55E; --neg: #F97316; --warn: #EAB308; --grid: rgba(255,255,255,0.07); --bar: #555552;
   --s1: #EF4444; --s2: #FCA5A5; --s3: #D4D4D2; --s4: #8E8E8A; --s5: #555552; --s6: #B5ADA5;
   --o1: #D4D4D2; --o2: #A8A8A4; --o3: #787774; --o4: #555552;
+  --m1: #EF4444; --m2: #FCA5A5; --m3: #B91C1C; --m4: #F472B6;
   --sans: 'Geist', 'Geist Sans', system-ui, -apple-system, sans-serif;
   --serif: var(--sans);
 }
@@ -17,6 +18,7 @@ html[data-theme="light"] .av {
   --ok: #16A34A; --neg: #EA580C; --warn: #D97706; --grid: #F1F1EF; --bar: #D4D4D2;
   --s1: #EF4444; --s2: #FCA5A5; --s3: #3F3F3C; --s4: #787774; --s5: #C4C4C0; --s6: #9C948C;
   --o1: #3F3F3C; --o2: #787774; --o3: #A8A8A4; --o4: #D4D4D2;
+  --m1: #EF4444; --m2: #FCA5A5; --m3: #991B1B; --m4: #DB2777;
 }
 .av, .av * { box-sizing: border-box; }
 .av { color: var(--fg); font-family: var(--sans); font-size: 14px; max-width: 1200px; margin: 0 auto; padding: 32px 0 60px; display: flex; flex-direction: column; gap: 28px; }

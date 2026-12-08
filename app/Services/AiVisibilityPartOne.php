@@ -37,6 +37,9 @@ class AiVisibilityPartOne
     // Competitors: warm grays only, so brand red always means the client.
     public const OTHERS = ['var(--o1)', 'var(--o2)', 'var(--o3)', 'var(--o4)'];
 
+    // The client's own brands (clients with several brands): shades of the brand red, so red still means the client.
+    public const MINE = ['var(--m1)', 'var(--m2)', 'var(--m3)', 'var(--m4)'];
+
     public const LLM_LABELS = [
         'google_ai_overview' => 'Google AI Overviews', 'google_ai_mode' => 'Google AI Mode', 'gemini' => 'Gemini',
         'chatgpt' => 'ChatGPT', 'perplexity' => 'Perplexity', 'claude' => 'Claude', 'copilot' => 'Copilot',
@@ -198,12 +201,34 @@ class AiVisibilityPartOne
         return $per;
     }
 
-    /** The client and the first MAIN_COMPETITORS main competitors (brands() keeps the Competitors tab order); grouped brands have their own section. */
+    /**
+     * The client, its own brands and the first MAIN_COMPETITORS main competitors (brands() keeps the Competitors tab order).
+     * Global peers and destinations have their own section.
+     */
     private static function main(array $brands): array
     {
-        $main = array_values(array_filter(array_slice($brands, 1), fn ($b) => ($b['group'] ?? null) === null));
+        $rest = array_slice($brands, 1);
+        $own = array_values(array_filter($rest, fn ($b) => ($b['group'] ?? null) === 'own'));
+        $main = array_values(array_filter($rest, fn ($b) => ($b['group'] ?? null) === null));
 
-        return array_merge([$brands[0]], array_slice($main, 0, self::MAIN_COMPETITORS));
+        return array_merge([$brands[0]], $own, array_slice($main, 0, self::MAIN_COMPETITORS));
+    }
+
+    /** "Brand X and its 5 main competitors", or each own brand for clients with several. */
+    private static function comparedNote(string $client, array $brands): string
+    {
+        $own = collect($brands)->filter(fn ($b) => ($b['group'] ?? null) === 'own')->count();
+
+        return $own ? 'each of '.$client.'\'s '.$own.' brands next to its '.(count($brands) - 1 - $own).' main competitors'
+            : $client.' and its '.(count($brands) - 1).' main competitors';
+    }
+
+    /** Brands the comparison cards show: with own brands, each own brand on its own instead of the client's combined row. */
+    private static function compared(array $brands): Collection
+    {
+        $own = collect($brands)->contains(fn ($b) => ($b['group'] ?? null) === 'own');
+
+        return collect($brands)->reject(fn ($b) => $own && $b['client'])->values();
     }
 
     /**
@@ -262,9 +287,12 @@ class AiVisibilityPartOne
         foreach ($in['competitors'] ?? [] as $c) {
             $list[] = ['name' => $c['name'], 'domain' => self::host($c['domain'] ?? null), 'aliases' => $c['aliases'] ?? [], 'client' => false, 'group' => $c['group'] ?? null];
         }
+        $own = 0;
         foreach ($list as $i => &$b) {
             $b['key'] = 'b'.$i;
-            $b['color'] = $b['client'] ? self::ACCENT : self::OTHERS[($i - 1) % count(self::OTHERS)];
+            $b['mine'] = $b['client'] || ($b['group'] ?? null) === 'own';
+            $b['color'] = $b['client'] ? self::ACCENT
+                : ($b['mine'] ? self::MINE[$own++ % count(self::MINE)] : self::OTHERS[($i - 1) % count(self::OTHERS)]);
         }
 
         return $list;
@@ -377,7 +405,7 @@ class AiVisibilityPartOne
         // One row per answer and brand: did the answer name it, did it link to the brand's site.
         $rows = $runs->map(fn ($r) => ['prompt' => (string) $r['prompt'], 'llm' => $r['engine'], 'country' => strtolower((string) ($r['country'] ?? '')), 'topic' => trim((string) ($r['topic'] ?? '')), 'per' => self::brandHits($r, $brands)]);
         $count = fn (Collection $set, string $key, string $f) => $set->filter(fn ($r) => $r['per'][$key][$f])->count();
-        $keys = collect($brands)->pluck('key');
+        $keys = self::compared($brands)->pluck('key');
 
         // Overview, client: every answer, branded questions included.
         $men = $count($rows, 'b0', 'm');
@@ -418,8 +446,8 @@ class AiVisibilityPartOne
                 return [$t, $keys->map(fn ($k) => $count($g, $k, $f) / $n)->all()];
             })->values()->all();
         };
-        // Share of voice by AI: the client and its main competitors only (the first MAIN_COMPETITORS in the Competitors tab order).
-        $focus = $keys->take(1 + self::MAIN_COMPETITORS)->values();
+        // Share of voice by AI: the client (or its own brands) and its main competitors (the first MAIN_COMPETITORS in the Competitors tab order).
+        $focus = $keys->count() < count($brands) ? $keys : $keys->take(1 + self::MAIN_COMPETITORS)->values();
         $sovLlm = $nbRows->groupBy('llm')->sortByDesc(fn ($g) => $g->count())->mapWithKeys(function ($g, $l) use ($focus, $mc) {
             $v = $focus->mapWithKeys(fn ($k) => [$k => $mc($g, $k)]);
 
@@ -453,6 +481,7 @@ class AiVisibilityPartOne
             ],
             'heatM' => $heat('m'),
             'heatC' => $heat('c'),
+            'heatKeys' => $keys->all(),
             'sovLlm' => $sovLlm,
             'sovLlmBrands' => $focus->all(),
         ];
@@ -644,11 +673,11 @@ class AiVisibilityPartOne
                 }
             }
         }
-        $brandTone = collect($brands)->map(function ($b) use ($tones) {
+        $brandTone = self::compared($brands)->map(function ($b) use ($tones) {
             $t = $tones[$b['client'] ? '__client' : $b['name']] ?? null;
 
-            return $t ? ['key' => $b['key'], 'name' => $b['name'], 'client' => $b['client'], 'pos' => $t['pos'], 'neu' => $t['neu'], 'neg' => $t['neg'], 'men' => $t['men'], 's' => $t['pos'] / $t['men']] : null;
-        })->filter()->sortBy([fn ($a, $b) => $b['client'] <=> $a['client'], fn ($a, $b) => $b['men'] <=> $a['men']])->values();
+            return $t ? ['key' => $b['key'], 'name' => $b['name'], 'client' => $b['client'], 'mine' => $b['mine'] ?? $b['client'], 'pos' => $t['pos'], 'neu' => $t['neu'], 'neg' => $t['neg'], 'men' => $t['men'], 's' => $t['pos'] / $t['men']] : null;
+        })->filter()->sortBy([fn ($a, $b) => $b['mine'] <=> $a['mine'], fn ($a, $b) => $b['men'] <=> $a['men']])->values();
         $brandTone = $brandTone->all();
 
         return [
@@ -846,7 +875,7 @@ class AiVisibilityPartOne
             ['Market and competitors', 'Brand shares, top countries',
                 ! $v['available'] ? 'no' : ($missing ? 'part' : 'ok'),
                 $status,
-                ! $v['available'] ? $none : ($missing ? 'No prompt export yet for '.self::list($missing).'. ' : '').'Counts non-branded questions only'.($isTrk ? ', '.$d['client'].' and its '.(count($d['brands']) - 1).' main competitors.' : '.'),
+                ! $v['available'] ? $none : ($missing ? 'No prompt export yet for '.self::list($missing).'. ' : '').'Counts non-branded questions only'.($isTrk ? ', '.self::comparedNote($d['client'], $d['brands']).'.' : '.'),
                 $stack(array_merge([$trackerTag], $retire, ['MySQL']))],
             ['Topics', 'Topic by brand tables',
                 ! $v['available'] ? 'no' : 'part',

@@ -4,6 +4,8 @@
     $T = $av['traffic'];
     $TR = $av['tracker'];
     $B = collect($av['brands'])->keyBy('key');
+    // The client, or one of its own brands when it has several: drawn in red and bold.
+    $isMine = fn ($k) => $B[$k]['mine'] ?? ($B[$k]['client'] ?? false);
     $client = $av['client'];
     $int = fn ($v) => $v === null ? '—' : number_format(round($v));
     $pct = fn ($v, $d = 1) => $v === null ? '—' : number_format($v * 100, $d).'%';
@@ -70,7 +72,7 @@
         return 10 * $p;
     };
     // Grouped bars: groups = brands, bars = series. $values[brandKey][seriesIndex].
-    $grouped = function (array $groupKeys, array $series, array $values, bool $isPct) use ($B, $niceMax, $int, $pct) {
+    $grouped = function (array $groupKeys, array $series, array $values, bool $isPct) use ($B, $isMine, $niceMax, $int, $pct) {
         $W = 1100; $H = 240; $m = ['t' => 12, 'r' => 8, 'b' => 30, 'l' => 44];
         $all = []; foreach ($groupKeys as $k) foreach ($values[$k] ?? [] as $v) $all[] = $v;
         $max = $niceMax(max($all ?: [0]));
@@ -85,7 +87,7 @@
         $gw = ($W - $m['l'] - $m['r']) / $n; $inner = $gw * 0.78; $bw = $inner / max(1, count($series));
         foreach (array_values($groupKeys) as $gi => $k) {
             $gx = $m['l'] + $gi * $gw + ($gw - $inner) / 2;
-            $isMe = $B[$k]['client'] ?? false;
+            $isMe = $isMine($k);
             $svg .= '<text x="'.round($m['l'] + $gi * $gw + $gw / 2, 2).'" y="'.($H - $m['b'] + 18).'" text-anchor="middle"'.($isMe ? ' style="fill:var(--fg);font-weight:600"' : '').'>'.e($B[$k]['name']).'</text>';
             foreach ($values[$k] ?? [] as $si => $v) {
                 $svg .= '<rect data-tip="'.e($B[$k]['name'].' · '.$series[$si].': '.($isPct ? $pct($v) : $int($v))).'" x="'.round($gx + $si * $bw + $bw * 0.06, 2).'" width="'.round($bw * 0.88, 2).'" y="'.round($y($v), 2).'" height="'.round(max(0, $y(0) - $y($v)), 2).'" rx="2" fill="'.\App\Services\AiVisibilityPartOne::SERIES[$si % 6].'"/>';
@@ -113,7 +115,7 @@
     $tipBox = '<div class="av-tip" x-ref="tip" :style="`display:${s?\'block\':\'none\'};left:${x}px;top:${y}px`" x-text="t"></div>';
     $mk = $V['available'] ? $V['market'] : null;
     $marketNote = $mk && $mk['missing'] ? '<p class="av-note">No prompt export yet for '.e(implode(', ', $mk['missing'])).', so '.(count($mk['missing']) > 1 ? 'they are' : 'it is').' not in this chart.</p>' : '';
-    $heatHead = '<tr><th>Topic</th>'.collect($av['brands'])->map(fn ($b) => '<th'.($b['client'] ? ' class="me"' : '').'>'.e($b['name']).'</th>')->implode('').'</tr>';
+    $heatHead = '<tr><th>Topic</th>'.collect($V['heatKeys'] ?? collect($av['brands'])->pluck('key'))->map(fn ($k) => '<th'.($isMine($k) ? ' class="me"' : '').'>'.e($B[$k]['name']).'</th>')->implode('').'</tr>';
 
     // Eye icon on every box: how the number is worked out, where it comes from, what it is for.
     $vol = $V['volume'] ?? [];
@@ -122,7 +124,10 @@
         : ($isTrk
             ? 'Weekly AI question tracker: '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' tracked questions in '.$av['monthLabel'].' (runs on '.implode(', ', $V['runDates']).'), from '.implode(', ', array_column($V['llm'], 0)).'. The simulated open model is left out.'
             : 'Semrush AI Visibility exports (being replaced; the tracker has no answers for this month), captured '.$V['captured'].'. For '.$client.': '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' prompts on '.implode(', ', array_column($V['llm'], 0)).'.');
-    $mkSrc = ! $mk ? '' : ($isTrk ? ' '.$client.' and its '.(count($mk['brands']) - 1).' main competitors are counted (the first in the Competitors tab order).'
+    $ownN = collect($mk['brands'] ?? [])->filter(fn ($k) => $isMine($k) && ! $B[$k]['client'])->count();
+    $mkSrc = ! $mk ? '' : ($isTrk ? ($ownN
+            ? ' Each of '.$client.'\'s '.$ownN.' brands is counted on its own, next to its '.(count($mk['brands']) - $ownN).' main competitors (the first in the Competitors tab order).'
+            : ' '.$client.' and its '.(count($mk['brands']) - 1).' main competitors are counted (the first in the Competitors tab order).')
         : ' Brands with a prompt export: '.collect($mk['brands'])->map(fn ($k) => $B[$k]['name'])->implode(', ').'.'.($mk['missing'] ? ' Not included yet: '.implode(', ', $mk['missing']).'.' : ''));
     $menHow = $isTrk
         ? 'Mentions: tracker answers that name '.$client.'. Citations: answers that link to one of '.$client.'\'s pages. Every weekly run counts, so a full month holds about four runs.'
@@ -293,7 +298,7 @@
         <div class="av-mh"><div><p class="av-mt">Share of voice</p><p class="av-ms">Mentions + citations, tracked brands</p></div>{!! $eye('sov') !!}</div>
         @if($V['available'] && $V['sov'])
           <div class="av-donut"><div class="av-chart" {!! $tip !!}>{!! $donut(array_map(fn ($r) => [$B[$r['key']]['name'], $r['sov'], $B[$r['key']]['color'], $B[$r['key']]['name'].': '.$pct($r['sov'])], $V['sov']), false) !!}{!! $tipBox !!}</div>
-            <div class="av-legend">{!! $legend(array_map(fn ($r) => [$B[$r['key']]['name'], $pct($r['sov']), $B[$r['key']]['color'], $B[$r['key']]['client']], $V['sov'])) !!}</div></div>
+            <div class="av-legend">{!! $legend(array_map(fn ($r) => [$B[$r['key']]['name'], $pct($r['sov']), $B[$r['key']]['color'], $isMine($r['key'])], $V['sov'])) !!}</div></div>
         @else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
@@ -350,11 +355,11 @@
     <div class="av-g2">
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">By mentions</p><p class="av-ms">Each brand's share of brand mentions, non-branded prompts only</p></div>{!! $eye('mmen') !!}</div>
-        @if($mk)<div class="av-bars">{!! $bars(array_map(fn ($r) => [$B[$r[0]]['name'], $r[1], $r[0]], $mk['bm']), $pct, ['me' => fn ($r) => $r[2] === 'b0']) !!}</div>{!! $marketNote !!}@else<p class="av-note">{{ $noSem }}</p>@endif
+        @if($mk)<div class="av-bars">{!! $bars(array_map(fn ($r) => [$B[$r[0]]['name'], $r[1], $r[0]], $mk['bm']), $pct, ['me' => fn ($r) => $isMine($r[2])]) !!}</div>{!! $marketNote !!}@else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">By citations</p><p class="av-ms">Each brand's share of brand citations, non-branded prompts only</p></div>{!! $eye('mcit') !!}</div>
-        @if($mk)<div class="av-bars">{!! $bars(array_map(fn ($r) => [$B[$r[0]]['name'], $r[1], $r[0]], $mk['bc']), $pct, ['me' => fn ($r) => $r[2] === 'b0']) !!}</div>{!! $marketNote !!}@else<p class="av-note">{{ $noSem }}</p>@endif
+        @if($mk)<div class="av-bars">{!! $bars(array_map(fn ($r) => [$B[$r[0]]['name'], $r[1], $r[0]], $mk['bc']), $pct, ['me' => fn ($r) => $isMine($r[2])]) !!}</div>{!! $marketNote !!}@else<p class="av-note">{{ $noSem }}</p>@endif
       </div>
     </div>
     @php $cNames = $mk ? array_map(fn ($c) => $c[1], $mk['countries']) : []; $cFlags = $mk ? array_map(fn ($c) => $flag($c[0]), $mk['countries']) : []; @endphp
@@ -398,7 +403,7 @@
         <div class="av-bars">
           @foreach($cs as $b)
             @php $bm = max(1, $b['men']); $seg = fn ($n) => round(($n ?? 0) / $bm * 100, 2); $sp = fn ($n) => $pct(($n ?? 0) / $bm, 0); @endphp
-            <div class="av-br sent tri{{ $b['client'] ? ' me' : '' }}">
+            <div class="av-br sent tri{{ ($b['mine'] ?? $b['client']) ? ' me' : '' }}">
               <span class="lb" @if(! empty($b['names'])) title="{{ implode(', ', $b['names']) }}" @endif>{{ $b['name'] }} · {{ $int($b['men']) }} rated</span>
               <span class="vl av-tri"><b class="p" title="{{ $int($b['pos']) }} positive">{{ $sp($b['pos']) }} positive</b> · <b class="u" title="{{ $int($b['neu'] ?? 0) }} neutral">{{ $sp($b['neu'] ?? 0) }} neutral</b> · <b class="n" title="{{ $int($b['neg'] ?? 0) }} negative">{{ $sp($b['neg'] ?? 0) }} negative</b></span>
               <div class="tk stk" title="{{ $b['name'] }}: {{ $int($b['pos']) }} positive, {{ $int($b['neu'] ?? 0) }} neutral, {{ $int($b['neg'] ?? 0) }} negative of {{ $int($b['men']) }}">
@@ -433,11 +438,11 @@
               $pgList = collect(['b0' => ['name' => $client, 'pages' => $T['pages'], 'clarity' => true]]);
           }
       @endphp
-      <div class="av-mod" x-data="{ b: 'b0', n: {{ \Illuminate\Support\Js::from($pgList->map(fn ($x) => $x['name'])) }} }">
+      <div class="av-mod" x-data="{ b: '{{ $pgList->keys()->first() ?? 'b0' }}', n: {{ \Illuminate\Support\Js::from($pgList->map(fn ($x) => $x['name'])) }} }">
         <div class="av-mh"><div><p class="av-mt">Top 5 pages cited for <span x-text="n[b]">{{ $client }}</span></p><p class="av-ms">Own-domain pages the AI links to · citations · share of brand</p></div>
           @if($pgList->count() > 1)<select x-model="b" aria-label="Brand" data-testid="pages-brand">@foreach($pgList as $k => $x)<option value="{{ $k }}">{{ $x['name'] }}</option>@endforeach</select>@endif{!! $eye('pages') !!}</div>
         @forelse($pgList as $k => $x)
-          <div x-show="b === '{{ $k }}'" @if($k !== 'b0') style="display:none" @endif data-pages="{{ $k }}">
+          <div x-show="b === '{{ $k }}'" @if($k !== ($pgList->keys()->first() ?? 'b0')) style="display:none" @endif data-pages="{{ $k }}">
             @if($x['pages'])
               <div class="av-pages">@foreach($x['pages'] as $i => $p)<div class="av-pg"><span class="r">{{ $i + 1 }}</span><span class="u">{{ $p[0] }}</span><span class="c">{{ $int($p[1]) }} · {{ $pct($p[2], 0) }}</span></div>@endforeach</div>
               @if($x['clarity'])<p class="av-note">From Clarity (Copilot only): no tracker answer linked to {{ $client }}'s site in {{ $av['monthLabel'] }}.</p>@endif

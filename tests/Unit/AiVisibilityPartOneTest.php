@@ -245,7 +245,16 @@ class AiVisibilityPartOneTest extends TestCase
         ];
         $av = AiVisibilityPartOne::build($this->input(['competitors' => $comps, 'runs' => $runs]));
 
-        $this->assertSame(['Brand', 'Nujuma'], array_column($av['brands'], 'name'));
+        // Own brands sit on the cards one by one, in place of the client's combined row; peers and destinations do not.
+        $this->assertSame(['Brand', 'Shebara', 'Nujuma'], array_column($av['brands'], 'name'));
+        $this->assertSame(['var(--m1)', 'var(--o1)'], [$av['brands'][1]['color'], $av['brands'][2]['color']]);
+        $v = $av['visibility'];
+        // Keys follow the Competitors tab order (Nujuma b1, Shebara b2); the combined client b0 is not among them.
+        $this->assertSame(['b2', 'b1'], $v['market']['brands']);
+        $this->assertSame(['b2', 'b1'], $v['heatKeys']);
+        $this->assertSame(['b2', 'b1'], $v['sovLlmBrands']);
+        $this->assertEqualsCanonicalizing(['b1', 'b2'], array_column($v['sov'], 'key'));
+        $this->assertSame(1, $v['volume']['men']);   // the overview still counts the client as a whole
         $this->assertSame(2, $av['visibility']['nonBrandedPrompts']);   // 'best overwater villas' and the Maldives question
         $g = collect($av['groups']['groups'])->keyBy('key');
         $this->assertSame(['own', 'main', 'peer', 'destination'], $g->keys()->all());
@@ -260,6 +269,7 @@ class AiVisibilityPartOneTest extends TestCase
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
         $this->assertStringContainsString('Brands, peers and destinations', $html);
         $this->assertStringContainsString('Global peers', $html);
+        $this->assertStringContainsString('<th class="me">Shebara</th><th>Nujuma</th>', $html);
 
         $plain = AiVisibilityPartOne::build($this->input(['runs' => $runs]));
         $this->assertSame([], $plain['groups']);
@@ -283,8 +293,8 @@ class AiVisibilityPartOneTest extends TestCase
         $av = AiVisibilityPartOne::build($this->input(['runs' => $runs]));
 
         $this->assertSame([
-            ['key' => 'b0', 'name' => 'Brand', 'client' => true, 'pos' => 1, 'neu' => 1, 'neg' => 0, 'men' => 2, 's' => 0.5],
-            ['key' => 'b1', 'name' => 'Rival', 'client' => false, 'pos' => 2, 'neu' => 0, 'neg' => 1, 'men' => 3, 's' => 2 / 3],
+            ['key' => 'b0', 'name' => 'Brand', 'client' => true, 'mine' => true, 'pos' => 1, 'neu' => 1, 'neg' => 0, 'men' => 2, 's' => 0.5],
+            ['key' => 'b1', 'name' => 'Rival', 'client' => false, 'mine' => false, 'pos' => 2, 'neu' => 0, 'neg' => 1, 'men' => 3, 's' => 2 / 3],
         ], $av['tracker']['brandSentiment']);
 
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
