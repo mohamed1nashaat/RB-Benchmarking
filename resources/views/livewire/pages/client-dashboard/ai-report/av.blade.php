@@ -210,6 +210,11 @@
             $trSrc,
             'How AIs talk about competitors compared with '.$client.'.',
         ],
+        'grp' => [
+            'For each brand or place: of the tracker answers to questions that do not name it, the share that do. Avg. position is where it first appears among the tracked names in those answers (1 = named first). Share of group is its mentions over all mentions in its group. '.$client.' counts an answer naming any of its own brands.',
+            $trSrc,
+            'How often AI brings up each brand, peer resort and destination when people ask without naming it.',
+        ],
         'sllm' => [
             $nbHow.' Inside each AI, each brand\'s mentions plus citations divided by the total for '.$client.' and its main competitors: the first '.\App\Services\AiVisibilityPartOne::MAIN_COMPETITORS.' in the Competitors tab order (reorder there to change them).',
             $semSrc.$mkSrc,
@@ -443,6 +448,33 @@
       </div>
     </div>
   </section>
+
+  @if(! empty($av['groups']['groups']))
+  <section class="av-sec" id="groups" data-testid="av-groups">
+    <h2 class="av-sh">Brands, peers and destinations</h2>
+    @foreach($av['groups']['groups'] as $grp)
+      <div class="av-mod">
+        <div class="av-mh"><div><p class="av-mt">{{ $grp['label'] }}</p><p class="av-ms">Share of answers naming each one, when the question does not, {{ $av['monthLabel'] }}</p></div>{!! $eye('grp') !!}</div>
+        <div class="av-tw"><table class="av-ch">
+          <thead><tr><th>{{ $grp['key'] === 'destination' ? 'Destination' : 'Brand' }}</th><th>Answers naming</th><th>% of answers</th>@if($grp['key'] !== 'own')<th>Share of group</th>@endif<th>Avg. position</th>@foreach($av['groups']['engines'] as [$e, $el])<th>{{ $el }}</th>@endforeach</tr></thead>
+          <tbody>
+          @foreach($grp['rows'] as $r)
+            <tr class="{{ $r['client'] ? 'ai' : '' }}">
+              <td>{{ $r['name'] }}@if($r['client'])<small>Any of its own brands</small>@endif</td>
+              <td><span class="v">{{ $int($r['men']) }}</span><small>of {{ $int($r['answers']) }}</small></td>
+              <td><span class="v">{{ $pct($r['rate']) }}</span></td>
+              @if($grp['key'] !== 'own')<td><span class="v">{{ $pct($r['share'], 0) }}</span></td>@endif
+              <td>{{ $r['rank'] === null ? '—' : number_format($r['rank'], 1) }}</td>
+              @foreach($av['groups']['engines'] as [$e, $el])<td>{{ $pct($r['byAi'][$e] ?? null, 0) }}</td>@endforeach
+            </tr>
+          @endforeach
+          </tbody>
+        </table></div>
+      </div>
+    @endforeach
+    <p class="av-note">Every answer from the weekly tracker in {{ $av['monthLabel'] }}, branded questions included, except questions that name the row itself. The cards above use {{ $client }} and its main competitors only.</p>
+  </section>
+  @endif
 
   <section class="av-sec" id="traffic">
     <div class="av-shrow"><h2 class="av-sh">AI traffic and behaviour</h2>@if($T['available'])<span class="av-pill real">Real data · GA4{{ $T['clarity'] ? ' and Clarity' : '' }} · {{ $av['shortMonth'] }}{{ $T['through'] ? ' · 1 to '.$T['through'].' only' : '' }}</span>@else<span class="av-pill warn">No GA4 data for {{ $av['shortMonth'] }}</span>@endif{!! $eye('kpis') !!}</div>

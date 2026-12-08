@@ -8,7 +8,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Competitor extends Model
 {
-    protected $fillable = ['tenant_id', 'name', 'website', 'aliases', 'industry', 'notes', 'sort_order'];
+    protected $fillable = ['tenant_id', 'name', 'website', 'aliases', 'industry', 'notes', 'sort_order', 'brand_group'];
+
+    /** brand_group values: null = main competitor (report cards), then the groups shown in their own report section. */
+    public const GROUPS = ['own' => 'Own brands', 'peer' => 'Global peers', 'destination' => 'Destinations'];
 
     protected $casts = ['aliases' => 'array'];
 

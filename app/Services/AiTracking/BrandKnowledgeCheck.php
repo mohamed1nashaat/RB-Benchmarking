@@ -77,7 +77,8 @@ class BrandKnowledgeCheck
             return array_values(array_filter($all, fn ($b) => $b['client'] || in_array(mb_strtolower($b['name']), $want, true)));
         }
 
-        return array_slice($all, 0, 1 + $top);
+        // Destinations are places, not brands: no brand facts to check.
+        return array_slice(array_values(array_filter($all, fn ($b) => ($b['group'] ?? null) !== 'destination')), 0, 1 + $top);
     }
 
     /**

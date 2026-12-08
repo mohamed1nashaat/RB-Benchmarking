@@ -60,7 +60,7 @@ class AiVisibilityPartOne
     {
         $profile = AiTrackingProfile::where('tenant_id', $tenantId)->first();
         $competitors = Competitor::where('tenant_id', $tenantId)->orderBy('sort_order')->orderBy('name')->get()
-            ->map(fn ($c) => ['name' => $c->name, 'domain' => $c->website ? self::host($c->website) : null, 'aliases' => $c->aliases ?? []])->all();
+            ->map(fn ($c) => ['name' => $c->name, 'domain' => $c->website ? self::host($c->website) : null, 'aliases' => $c->aliases ?? [], 'group' => $c->brand_group])->all();
         $snapshot = AiVisibilitySnapshot::where('tenant_id', $tenantId)->whereNotNull('report_tables')->latest('report_month')->first();
         $semrush = SemrushReport::where('tenant_id', $tenantId)->get(['domain', 'is_client', 'metrics', 'topics', 'prompts', 'report_month', 'captured_at'])
             ->map(fn ($r) => ['domain' => $r->domain, 'is_client' => (bool) $r->is_client, 'metrics' => $r->metrics ?? [], 'topics' => $r->topics ?? [],
@@ -122,7 +122,9 @@ class AiVisibilityPartOne
         $all = self::brands($in);
         $brands = self::main($all);
         $sem = self::semrushFor($in['semrush'] ?? [], $ym, $brands);
-        $nonBranded = fn (string $prompt) => ! self::isBranded($prompt, $all);
+        // Destinations are places, so a question naming one ("Maldives or the Red Sea?") is still non-branded.
+        $named = array_values(array_filter($all, fn ($b) => ($b['group'] ?? null) !== 'destination'));
+        $nonBranded = fn (string $prompt) => ! self::isBranded($prompt, $named);
 
         $out = [
             'month' => $ym,
@@ -152,6 +154,7 @@ class AiVisibilityPartOne
         } else {
             $out['traffic'] = self::traffic($months->get($ym) ?? [], $in['tables'] ?? [], $ym, $in['siteHost'] ?? null);
         }
+        $out['groups'] = self::groups($in['runs'] ?? [], $inPeriod, $all);
         $out['coverage'] = self::coverage($out, $in['trackerEngines'] ?? []);
 
         return $out;
@@ -172,10 +175,61 @@ class AiVisibilityPartOne
         return $per;
     }
 
-    /** The client and the first MAIN_COMPETITORS competitors (brands() keeps the Competitors tab order). */
+    /** The client and the first MAIN_COMPETITORS main competitors (brands() keeps the Competitors tab order); grouped brands have their own section. */
     private static function main(array $brands): array
     {
-        return array_slice($brands, 0, 1 + self::MAIN_COMPETITORS);
+        $main = array_values(array_filter(array_slice($brands, 1), fn ($b) => ($b['group'] ?? null) === null));
+
+        return array_merge([$brands[0]], array_slice($main, 0, self::MAIN_COMPETITORS));
+    }
+
+    /**
+     * Clients whose competitors are grouped (own brands, global peers, destinations): how often each one is named.
+     * Each row counts only answers to questions that do not name that brand or place, so a question cannot name its own answer.
+     * Order: own brands (the client's combined row first), main competitors, peers, destinations.
+     */
+    private static function groups(array $runs, callable $inPeriod, array $all): array
+    {
+        if (! collect($all)->contains(fn ($b) => isset(Competitor::GROUPS[$b['group'] ?? '']))) {
+            return [];
+        }
+        $runs = collect($runs)->filter(fn ($r) => $inPeriod($r['run_on']) && ! AiEngineClient::simulated($r['engine']))->values();
+        if ($runs->isEmpty()) {
+            return [];
+        }
+        $engines = $runs->pluck('engine')->unique()->sortBy(fn ($e) => self::llmLabel($e))->values();
+        $prompts = $runs->pluck('prompt')->unique()->values();
+        $row = function (array $b) use ($runs, $engines, $prompts) {
+            $asks = $prompts->filter(fn ($p) => self::isBranded((string) $p, [$b]))->flip();
+            $base = $runs->reject(fn ($r) => $asks->has($r['prompt']));
+            $find = fn ($r) => collect($r['brands'] ?? [])->first(fn ($x) => $b['client'] ? ! empty($x['client']) : ($x['name'] ?? null) === $b['name']);
+            $hit = fn ($r) => $b['client'] ? (bool) $r['mentioned'] : (($find($r)['rank'] ?? null) !== null);
+            $named = $base->filter($hit);
+            $ranks = $named->map(fn ($r) => $find($r)['rank'] ?? null)->filter();
+
+            return [
+                'name' => $b['name'], 'client' => $b['client'], 'answers' => $base->count(), 'men' => $named->count(),
+                'rate' => $named->count() / max(1, $base->count()), 'rank' => $ranks->isEmpty() ? null : $ranks->avg(),
+                'byAi' => $engines->mapWithKeys(function ($e) use ($base, $hit) {
+                    $g = $base->where('engine', $e);
+
+                    return [$e => $g->isEmpty() ? null : $g->filter($hit)->count() / $g->count()];
+                })->all(),
+            ];
+        };
+        $groups = [];
+        foreach (['own' => 'Own brands', '' => 'Main competitors'] + Competitor::GROUPS as $g => $label) {
+            $members = collect($all)->filter(fn ($b) => $g === 'own' ? $b['client'] || ($b['group'] ?? null) === 'own' : ! $b['client'] && (string) ($b['group'] ?? '') === $g);
+            if ($members->isEmpty()) {
+                continue;
+            }
+            $rows = $members->map($row)->values();
+            $total = max(1, $rows->reject(fn ($r) => $r['client'])->sum('men'));
+            $groups[] = ['key' => $g === '' ? 'main' : $g, 'label' => $label,
+                'rows' => $rows->map(fn ($r) => $r + ['share' => $r['client'] ? null : $r['men'] / $total])->all()];
+        }
+
+        return ['engines' => $engines->map(fn ($e) => [$e, self::llmLabel($e)])->all(), 'groups' => $groups];
     }
 
     /** Client first, then competitors, each with a fixed colour and its Semrush key. */
@@ -183,7 +237,7 @@ class AiVisibilityPartOne
     {
         $list = [['name' => $in['client']['name'] ?? 'Client', 'domain' => self::host($in['client']['domain'] ?? null), 'aliases' => $in['client']['aliases'] ?? [], 'client' => true]];
         foreach ($in['competitors'] ?? [] as $c) {
-            $list[] = ['name' => $c['name'], 'domain' => self::host($c['domain'] ?? null), 'aliases' => $c['aliases'] ?? [], 'client' => false];
+            $list[] = ['name' => $c['name'], 'domain' => self::host($c['domain'] ?? null), 'aliases' => $c['aliases'] ?? [], 'client' => false, 'group' => $c['group'] ?? null];
         }
         foreach ($list as $i => &$b) {
             $b['key'] = 'b'.$i;

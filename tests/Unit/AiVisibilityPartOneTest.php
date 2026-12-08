@@ -198,6 +198,47 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertStringNotContainsString('Other competitors', $html);
     }
 
+    public function test_grouped_brands_get_their_own_section_and_stay_off_the_cards(): void
+    {
+        $comps = [
+            ['name' => 'Nujuma', 'domain' => null, 'aliases' => [], 'group' => null],
+            ['name' => 'Shebara', 'domain' => 'shebara.sa', 'aliases' => [], 'group' => 'own'],
+            ['name' => 'Soneva Jani', 'domain' => null, 'aliases' => [], 'group' => 'peer'],
+            ['name' => 'Maldives', 'domain' => null, 'aliases' => [], 'group' => 'destination'],
+        ];
+        $run = fn (string $p, string $e, array $named, bool $me = false) => ['prompt' => $p, 'engine' => $e, 'run_on' => '2026-10-06', 'country' => 'sa', 'topic' => 'Resorts',
+            'mentioned' => $me, 'cited' => false, 'sentiment' => null, 'sources' => [],
+            'brands' => array_merge([['name' => 'Brand', 'client' => true, 'rank' => $me ? 1 : null, 'cited' => false]],
+                array_map(fn ($n, $i) => ['name' => $n, 'client' => false, 'rank' => $i + ($me ? 2 : 1), 'cited' => false], $named, array_keys($named)))];
+        $runs = [
+            $run('best overwater villas', 'chatgpt', ['Shebara', 'Soneva Jani', 'Maldives'], true),
+            $run('best overwater villas', 'gemini', ['Soneva Jani', 'Maldives']),
+            $run('red sea or maldives for a honeymoon', 'chatgpt', ['Maldives', 'Nujuma']),   // names a destination: still non-branded
+            $run('soneva jani review', 'chatgpt', ['Soneva Jani']),                          // branded for Soneva Jani only
+        ];
+        $av = AiVisibilityPartOne::build($this->input(['competitors' => $comps, 'runs' => $runs]));
+
+        $this->assertSame(['Brand', 'Nujuma'], array_column($av['brands'], 'name'));
+        $this->assertSame(2, $av['visibility']['nonBrandedPrompts']);   // 'best overwater villas' and the Maldives question
+        $g = collect($av['groups']['groups'])->keyBy('key');
+        $this->assertSame(['own', 'main', 'peer', 'destination'], $g->keys()->all());
+        $this->assertSame(['Brand', 'Shebara'], array_column($g['own']['rows'], 'name'));
+        $soneva = $g['peer']['rows'][0];
+        $this->assertSame([2, 3], [$soneva['men'], $soneva['answers']]);   // its own review question is left out
+        $this->assertEquals([0.5, 1], [$soneva['byAi']['chatgpt'], $soneva['byAi']['gemini']]);   // ChatGPT: named in 1 of its 2 eligible answers
+        $maldives = $g['destination']['rows'][0];
+        $this->assertSame([2, 3], [$maldives['men'], $maldives['answers']]);   // the question naming the Maldives is left out
+        $this->assertEqualsWithDelta(3.0, $maldives['rank'], 0.001);   // 4th, then 2nd
+
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
+        $this->assertStringContainsString('Brands, peers and destinations', $html);
+        $this->assertStringContainsString('Global peers', $html);
+
+        $plain = AiVisibilityPartOne::build($this->input(['runs' => $runs]));
+        $this->assertSame([], $plain['groups']);
+        $this->assertStringNotContainsString('Brands, peers and destinations', view('livewire.pages.client-dashboard.ai-report.av', ['av' => $plain])->render());
+    }
+
     public function test_competitor_sentiment_rates_each_named_brand(): void
     {
         $b = fn ($client, $rival, $cs = null, $rs = null) => array_values(array_filter([
