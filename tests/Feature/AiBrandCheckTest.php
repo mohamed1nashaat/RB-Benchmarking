@@ -178,6 +178,13 @@ class AiBrandCheckTest extends TestCase
         $this->assertStringContainsString('real estate project or developer "Diyar Al Haram"', BrandKnowledgeCheck::prompt('Diyar Al Haram', 'en', 'real_estate'));
         $this->assertStringContainsString('علامة السيارات «تسلا»', BrandKnowledgeCheck::prompt('تسلا', 'ar', 'automotive'));
         $this->assertStringNotContainsString('honey', BrandKnowledgeCheck::prompt('Tesla', 'en', 'automotive'));
+        $this->assertStringContainsString('resort or hotel "Shebara"', BrandKnowledgeCheck::prompt('Shebara', 'en', 'hospitality_food_services'));
+        $this->assertStringContainsString('المنتجع أو الفندق «شبارة»', BrandKnowledgeCheck::prompt('شبارة', 'ar', 'travel_destinations'));
+        foreach (['real_estate', 'automotive', 'hospitality_food_services'] as $ind) {
+            foreach (['en', 'ar'] as $l) {
+                $this->assertLessThan(500, mb_strlen(BrandKnowledgeCheck::prompt('Name', $l, $ind)));
+            }
+        }
 
         $sum = BrandKnowledgeCheck::summary($t->id);
         $this->assertSame('Al Shifa', $sum[0]['brand']);

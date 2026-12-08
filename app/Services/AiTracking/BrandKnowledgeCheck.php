@@ -41,6 +41,7 @@ class BrandKnowledgeCheck
         $kind = match ($industry) {
             'real_estate' => 'real_estate',
             'automotive' => 'automotive',
+            'hospitality_food_services', 'travel_destinations' => 'hotel',
             default => 'honey',
         };
 
@@ -49,6 +50,8 @@ class BrandKnowledgeCheck
             'real_estate.en' => "What do you know about the real estate project or developer \"{$name}\"? Tell me everything you know: the developer behind it, location, year launched, unit types, typical prices, payment plans and licences, reputation and buyer opinions, complaints or concerns, where units are sold, its website, and its main competitors. If you are not sure about something, say so.",
             'automotive.ar' => "ماذا تعرف عن علامة السيارات «{$name}»؟ اذكر كل ما تعرفه: الشركة المالكة، بلد المنشأ، سنة التأسيس، الطرازات الرئيسية، الأسعار التقريبية في السعودية، الجودة والضمان، السمعة وآراء الملاك، الشكاوى أو المخاوف، أين تُباع، الموقع الإلكتروني، والمنافسين. إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح.",
             'automotive.en' => "What do you know about the car brand \"{$name}\"? Tell me everything you know: the company behind it, country of origin, year founded, main models, typical prices in Saudi Arabia, quality and warranty, reputation and owner opinions, complaints or concerns, where it is sold, its website, and its main competitors. If you are not sure about something, say so.",
+            'hotel.ar' => "ماذا تعرف عن المنتجع أو الفندق «{$name}»؟ اذكر كل ما تعرفه: الشركة المالكة أو المشغلة، الموقع، سنة الافتتاح، أنواع الغرف والفلل، الأسعار التقريبية لليلة، الجوائز والتصنيفات، السمعة وآراء النزلاء، الشكاوى أو المخاوف، طرق الحجز، الموقع الإلكتروني، والمنافسين. إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح.",
+            'hotel.en' => "What do you know about the resort or hotel \"{$name}\"? Tell me everything you know: the company that owns or runs it, location, year opened, room and villa types, typical nightly prices, awards and ratings, reputation and guest opinions, complaints or concerns, how to book, its website, and its main competitors. If you are not sure about something, say so.",
             'honey.ar' => "ماذا تعرف عن علامة «{$name}» للعسل؟ اذكر كل ما تعرفه: الشركة المالكة، بلد المنشأ، سنة التأسيس، المنتجات الرئيسية، الأسعار التقريبية، الجودة والشهادات، السمعة وآراء العملاء، الشكاوى أو المخاوف، أين تُباع، الموقع الإلكتروني، والمنافسين. إذا لم تكن متأكداً من معلومة فقل ذلك بوضوح.",
             default => "What do you know about the honey brand \"{$name}\"? Tell me everything you know: the company behind it, country of origin, year founded, main products, typical prices, quality and certifications, reputation and customer opinions, complaints or concerns, where it is sold, its website, and its main competitors. If you are not sure about something, say so.",
         };
