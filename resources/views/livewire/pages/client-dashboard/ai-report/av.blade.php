@@ -131,13 +131,16 @@
         ? 'Impressions: how often Google showed '.$client.'\'s site inside AI Overviews and AI Mode, counted by Search Console. Observed, not estimated'.($gscSpan ? '; this month\'s export covers '.$gscSpan.' only' : '').'.'
         : (($vol['impSource'] ?? null) === 'semrush'
             ? 'Impressions: no Search Console numbers for this month, so this is Semrush\'s estimate: each topic\'s monthly searches ('.number_format($vol['demand'] ?? 0).' across '.number_format($vol['topics'] ?? 0).' topics) times the share of AI answers naming '.$client.', added up.'
-            : 'Impressions: no Search Console numbers for this month.');
+            : (($vol['impSource'] ?? null) === 'estimate'
+                ? 'Impressions: no Search Console numbers for this period, so this is an estimate: each tracked question\'s monthly Google searches in the country it is asked from ('.number_format($vol['est']['searches']).' searches across '.number_format($vol['est']['questions']).' questions that have any), times the share of AI answers to it that name '.$client.', added up.'
+                : 'Impressions: no Search Console numbers for this period, and the tracked questions have no Google search volumes yet.'));
     $trSrc = 'Weekly prompt tracker: the tracked questions are asked every Monday on each AI source and the full answers are stored. '.number_format($TR['answers']).' answers in '.$av['monthLabel'].'.';
     $nbHow = 'Only questions that name no tracked brand count, so brand searches do not inflate anyone\'s share.';
     $why = [
         'vol' => [
             $impHow.' '.$menHow,
-            (($vol['impSource'] ?? null) === 'gsc' ? 'Impressions: Google Search Console (AI Overviews and AI Mode), from the workbook in Data & settings. ' : '').$semSrc,
+            (($vol['impSource'] ?? null) === 'gsc' ? 'Impressions: Google Search Console (AI Overviews and AI Mode), from the workbook in Data & settings. '
+                : (($vol['impSource'] ?? null) === 'estimate' ? 'Impressions: Google Ads monthly search volumes from DataForSEO, refreshed on the 3rd of each month. ' : '')).$semSrc,
             'The size of '.$client.'\'s presence in AI answers. Compare it month to month.',
         ],
         'sov' => [
@@ -278,7 +281,7 @@
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Volume metrics</p><p class="av-ms">{{ $client }}, {{ $isTrk ? 'all AI sources' : 'all models' }}</p></div>{!! $eye('vol') !!}</div>
         <div class="av-vol">
-          <div><span class="k">Impressions<small>{{ ($vol['impSource'] ?? null) === 'gsc' ? 'Google AI, Search Console'.($gscSpan ? ' · '.$gscSpan : '') : (($vol['impSource'] ?? null) === 'semrush' ? 'Estimated (Semrush)' : 'No Search Console data') }}</small></span><span class="v">{{ $int($vol['imp'] ?? null) }}</span></div>
+          <div><span class="k">Impressions<small>{{ ($vol['impSource'] ?? null) === 'gsc' ? 'Google AI, Search Console'.($gscSpan ? ' · '.$gscSpan : '') : (($vol['impSource'] ?? null) === 'semrush' ? 'Estimated (Semrush)' : (($vol['impSource'] ?? null) === 'estimate' ? 'Estimated: Google searches × AI naming rate' : 'No Search Console data')) }}</small></span><span class="v">{{ $int($vol['imp'] ?? null) }}</span></div>
           <div><span class="k">Mentions<small>Answers naming {{ $client }}</small></span><span class="v">{{ $V['available'] ? $int($vol['men']) : '—' }}</span></div>
           <div><span class="k">Citations<small>Links to {{ $client }} pages</small></span><span class="v">{{ $V['available'] ? $int($vol['cit']) : '—' }}</span></div>
         </div>

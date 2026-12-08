@@ -90,6 +90,26 @@ class AiPromptTrackingTest extends TestCase
         $this->assertFalse($a->analyze('نادي أدبي', [], [['name' => 'Dubai', 'domain' => null, 'aliases' => ['دبي'], 'client' => true]])['mentioned']);
     }
 
+    public function test_search_volumes_are_fetched_per_asking_country(): void
+    {
+        config(['services.ai_tracking.dataforseo' => ['login' => 'l', 'password' => 'p']]);
+        Http::fake(['api.dataforseo.com/*' => fn ($req) => Http::response(['status_code' => 20000, 'tasks' => [['status_code' => 20000, 'result' => [
+            ['keyword' => 'best sidr honey', 'search_volume' => $req[0]['location_code'] === 2682 ? 880 : 90],
+        ]]]])]);
+        $t = Tenant::factory()->create();
+        AiTrackingProfile::create(['tenant_id' => $t->id, 'domain' => 'x.com', 'aliases' => [], 'engines' => ['chatgpt']]);
+        foreach (['sa', 'ae'] as $cc) {
+            AiTrackedPrompt::create(['tenant_id' => $t->id, 'prompt' => 'Best sidr honey?', 'prompt_hash' => AiTrackedPrompt::hashOf('Best sidr honey?'), 'country' => $cc, 'active' => true]);
+        }
+        AiTrackedPrompt::create(['tenant_id' => $t->id, 'prompt' => str_repeat('very long question ', 6), 'prompt_hash' => 'long', 'country' => 'sa', 'active' => true]);
+
+        $this->artisan('ai:search-volumes', ['--tenant' => [$t->id]])->assertSuccessful();
+
+        $this->assertSame([880, 90], AiTrackedPrompt::where('prompt_hash', AiTrackedPrompt::hashOf('Best sidr honey?'))->orderBy('country', 'desc')->pluck('search_volume')->all());
+        $this->assertNull(AiTrackedPrompt::where('prompt_hash', 'long')->value('search_volume'));   // over 10 words: Google Ads can't take it
+        Http::assertSent(fn ($req) => $req[0]['keywords'] === ['best sidr honey']);
+    }
+
     public function test_each_engine_response_is_parsed_into_text_and_sources(): void
     {
         $this->fakeEngines();

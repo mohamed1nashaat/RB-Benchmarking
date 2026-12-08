@@ -79,7 +79,7 @@ class AiVisibilityPartOneTest extends TestCase
 
         // No tracker answers and no Search Console numbers: Semrush fills the month, impressions are its estimate.
         $this->assertSame('semrush', $v['source']);
-        $this->assertSame(['imp' => 250, 'impSource' => 'semrush', 'gsc' => null, 'men' => 3, 'cit' => 2, 'topics' => 2, 'demand' => 1500], $v['volume']);
+        $this->assertSame(['imp' => 250, 'impSource' => 'semrush', 'gsc' => null, 'est' => null, 'men' => 3, 'cit' => 2, 'topics' => 2, 'demand' => 1500], $v['volume']);
         $this->assertEquals(['sa', 'Saudi Arabia', 3, 1.0, 1, 0.5], $v['countries'][0]);
         $this->assertSame(['ChatGPT', 2 / 3, 0.5], $v['llm'][0]);
         $this->assertSame([['Honey shops', 4], ['Sidr honey', 1]], $v['topics']);
@@ -196,6 +196,29 @@ class AiVisibilityPartOneTest extends TestCase
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => $av])->render();
         $this->assertStringNotContainsString('Comp6', $html);
         $this->assertStringNotContainsString('Other competitors', $html);
+    }
+
+    public function test_impressions_are_estimated_from_search_volume_when_search_console_has_none(): void
+    {
+        $run = fn (string $p, string $cc, string $e, bool $me, ?int $sv) => ['prompt' => $p, 'engine' => $e, 'run_on' => '2026-12-07', 'country' => $cc, 'topic' => 'Cars',
+            'mentioned' => $me, 'cited' => false, 'sentiment' => null, 'sources' => [], 'brands' => [], 'sv' => $sv];
+        $runs = [
+            $run('best ev', 'sa', 'chatgpt', true, 1000), $run('best ev', 'sa', 'gemini', false, 1000),   // named in half: 500
+            $run('best ev', 'ae', 'chatgpt', true, 200), $run('best ev', 'ae', 'gemini', true, 200),      // named in all: 200
+            $run('ev charging', 'sa', 'chatgpt', false, 0),                                             // no Google searches
+            $run('long question nobody types', 'sa', 'chatgpt', true, null),                           // volume not fetched yet
+        ];
+        $v = AiVisibilityPartOne::build($this->input(['runs' => $runs, 'from' => '2026-12-01', 'to' => '2026-12-31', 'today' => '2026-12-08']))['visibility']['volume'];
+
+        $this->assertSame('estimate', $v['impSource']);
+        $this->assertEqualsWithDelta(700 * 31 / 30.44, $v['imp'], 1);
+        $this->assertSame(2, $v['est']['questions']);
+
+        $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input(['runs' => $runs, 'from' => '2026-12-01', 'to' => '2026-12-31', 'today' => '2026-12-08']))])->render();
+        $this->assertStringContainsString('Estimated: Google searches × AI naming rate', $html);
+
+        $none = AiVisibilityPartOne::build($this->input(['runs' => array_map(fn ($r) => ['sv' => null] + $r, $runs), 'from' => '2026-12-01', 'to' => '2026-12-31', 'today' => '2026-12-08']))['visibility']['volume'];
+        $this->assertNull($none['imp']);
     }
 
     public function test_grouped_brands_get_their_own_section_and_stay_off_the_cards(): void

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class AiTrackedPrompt extends Model
 {
-    protected $fillable = ['tenant_id', 'prompt', 'prompt_hash', 'topic', 'volume', 'country', 'source', 'active'];
+    protected $fillable = ['tenant_id', 'prompt', 'prompt_hash', 'topic', 'volume', 'search_volume', 'search_volume_on', 'country', 'source', 'active'];
 
     protected $casts = ['active' => 'boolean', 'volume' => 'integer'];
 

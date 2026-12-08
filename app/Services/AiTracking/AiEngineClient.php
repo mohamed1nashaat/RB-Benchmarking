@@ -431,7 +431,42 @@ class AiEngineClient
     }
 
     /** One DataForSEO live task; retried once when Google itself fails, which DataForSEO does not charge for. */
+    /**
+     * Monthly Google searches (Google Ads, average of the last 12 months) for each keyword, asked from $country.
+     * Keywords Google Ads can't take (over 80 characters or 10 words) are left out. One DataForSEO task per 1,000.
+     *
+     * @return array<string, int> cleaned keyword => searches (0 when Google has no volume)
+     */
+    public function searchVolumes(array $keywords, string $country): array
+    {
+        $out = [];
+        $clean = collect($keywords)->map(fn ($k) => self::volumeKeyword((string) $k))->filter()->unique()->values();
+        foreach ($clean->chunk(1000) as $chunk) {
+            $task = ['keywords' => $chunk->values()->all()] + self::location($country);
+            foreach ($this->dataForSeoAll('keywords_data/google_ads/search_volume/live', $task) as $row) {
+                if (isset($row['keyword'])) {
+                    $out[mb_strtolower($row['keyword'])] = (int) ($row['search_volume'] ?? 0);
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** The question as Google Ads takes it: no punctuation, lower case, at most 80 characters and 10 words; null if it can't. */
+    public static function volumeKeyword(string $q): ?string
+    {
+        $k = mb_strtolower(trim(preg_replace('/\s+/u', ' ', preg_replace('/[?؟!,،.:;"“”\'()\[\]{}*@%|<>]+/u', ' ', $q))));
+
+        return $k !== '' && mb_strlen($k) <= 80 && count(explode(' ', $k)) <= 10 ? $k : null;
+    }
+
     private function dataForSeo(string $path, array $task): array
+    {
+        return $this->dataForSeoAll($path, $task)[0] ?? [];
+    }
+
+    private function dataForSeoAll(string $path, array $task): array
     {
         $error = 'DataForSEO returned no result';
         for ($try = 0; $try < 2; $try++) {
@@ -440,7 +475,7 @@ class AiEngineClient
             $t = $r['tasks'][0] ?? [];
             $code = (int) ($t['status_code'] ?? $r['status_code'] ?? 0);
             if ($code === 20000) {
-                return $t['result'][0] ?? [];
+                return $t['result'] ?? [];
             }
             $error = 'DataForSEO '.$code.': '.($t['status_message'] ?? $r['status_message'] ?? 'error');
             if ($code !== 40101 && $code < 50000) {

@@ -68,9 +68,9 @@ class AiVisibilityPartOne
         $months = AiVisibilityMonth::where('tenant_id', $tenantId)->orderBy('month')->get()->keyBy('month')->map(fn ($m) => $m->toArray())->all();
         $runs = AiPromptRun::where('ai_prompt_runs.tenant_id', $tenantId)->where('status', 'ok')
             ->join('ai_tracked_prompts', 'ai_tracked_prompts.id', '=', 'ai_prompt_runs.ai_tracked_prompt_id')
-            ->get(['ai_tracked_prompts.prompt', 'ai_tracked_prompts.country', 'ai_tracked_prompts.topic', 'ai_prompt_runs.engine', 'ai_prompt_runs.run_on', 'ai_prompt_runs.brand_mentioned', 'ai_prompt_runs.brand_cited', 'ai_prompt_runs.sentiment', 'ai_prompt_runs.sources', 'ai_prompt_runs.brands'])
+            ->get(['ai_tracked_prompts.prompt', 'ai_tracked_prompts.country', 'ai_tracked_prompts.topic', 'ai_tracked_prompts.search_volume', 'ai_prompt_runs.engine', 'ai_prompt_runs.run_on', 'ai_prompt_runs.brand_mentioned', 'ai_prompt_runs.brand_cited', 'ai_prompt_runs.sentiment', 'ai_prompt_runs.sources', 'ai_prompt_runs.brands'])
             ->map(fn ($r) => ['prompt' => $r->prompt, 'country' => strtolower((string) $r->country), 'topic' => trim((string) $r->topic), 'engine' => $r->engine, 'run_on' => substr((string) $r->run_on, 0, 10), 'mentioned' => (bool) $r->brand_mentioned,
-                'cited' => (bool) $r->brand_cited, 'sentiment' => $r->sentiment, 'sources' => $r->sources ?? [], 'brands' => $r->brands ?? []])->all();
+                'cited' => (bool) $r->brand_cited, 'sentiment' => $r->sentiment, 'sources' => $r->sources ?? [], 'brands' => $r->brands ?? [], 'sv' => $r->search_volume])->all();
         $tables = $snapshot?->report_tables ?? [];
         $siteHost = collect($snapshot?->top_ai_pages ?? [])->pluck('url')->map(fn ($u) => parse_url((string) $u, PHP_URL_HOST))->filter()->first();
 
@@ -142,9 +142,12 @@ class AiVisibilityPartOne
         // Impressions: observed Search Console numbers beat the Semrush estimate whenever they exist.
         $gsc = $range ? self::gscAiRange($in['tables']['gsc_daily'] ?? [], $range['from'], $range['to'])
             : self::gscAi($months->get($ym) ?? [], $in['tables']['gsc_daily'] ?? [], $ym);
+        // No Search Console and no Semrush estimate: estimate from each question's Google searches and how often AI names the client.
+        $est = ! $gsc && ($vis['volume']['imp'] ?? null) === null ? self::estimatedImpressions($in['runs'] ?? [], $inPeriod, $range) : null;
         if ($vis['available'] || $gsc) {
-            $vis['volume'] = ['imp' => $gsc['imp'] ?? ($vis['volume']['imp'] ?? null), 'impSource' => $gsc ? 'gsc' : (($vis['volume']['imp'] ?? null) !== null ? 'semrush' : null), 'gsc' => $gsc]
-                + ($vis['volume'] ?? ['men' => null, 'cit' => null]);
+            $imp = $gsc['imp'] ?? $vis['volume']['imp'] ?? $est['imp'] ?? null;
+            $src = $gsc ? 'gsc' : (($vis['volume']['imp'] ?? null) !== null ? 'semrush' : ($est ? 'estimate' : null));
+            $vis['volume'] = ['imp' => $imp, 'impSource' => $src, 'gsc' => $gsc, 'est' => $est] + ($vis['volume'] ?? ['men' => null, 'cit' => null]);
         }
         $out['visibility'] = $vis;
         $out['tracker'] = self::tracker($in['runs'] ?? [], $inPeriod, $brands, $nonBranded);
@@ -158,6 +161,26 @@ class AiVisibilityPartOne
         $out['coverage'] = self::coverage($out, $in['trackerEngines'] ?? []);
 
         return $out;
+    }
+
+    /**
+     * Estimated AI impressions: for each tracked question and asking country, its monthly Google searches times the share
+     * of that question's AI answers in the period that name the client, added up (scaled to the length of a date range).
+     * Null when no question has a search volume yet (ai:search-volumes fetches them).
+     */
+    private static function estimatedImpressions(array $runs, callable $inPeriod, ?array $range): ?array
+    {
+        $rows = collect($runs)->filter(fn ($r) => $inPeriod($r['run_on']) && ! AiEngineClient::simulated($r['engine']) && ($r['sv'] ?? null) !== null);
+        $per = $rows->groupBy(fn ($r) => $r['prompt'].'|'.$r['country'])
+            ->map(fn ($g) => ['v' => (int) $g->first()['sv'], 'rate' => $g->where('mentioned', true)->count() / $g->count()]);
+        $demand = $per->sum('v');
+        if ($demand <= 0) {
+            return null;
+        }
+        $months = $range ? $range['days'] / 30.44 : 1;
+
+        return ['imp' => (int) round($per->sum(fn ($p) => $p['v'] * $p['rate']) * $months), 'searches' => (int) round($demand * $months),
+            'questions' => $per->filter(fn ($p) => $p['v'] > 0)->count(), 'rows' => $per->count()];
     }
 
     /** Per brand key: did this tracker answer name the brand (m), did it link to the brand's site (c). */

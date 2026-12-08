@@ -243,6 +243,15 @@ Schedule::command('sprout:sync --days=90 --linked')
     ->onFailure($onFailure('sprout:sync --days=90'))
     ->description('Monthly Sprout Social refresh of the last 90 days');
 
+// Monthly Google searches for each tracked question, per asking country: the AI report's impressions estimate
+// when Search Console has no numbers. DataForSEO, about $0.08 per 1,000 questions.
+Schedule::command('ai:search-volumes')
+    ->monthlyOn(3, '06:30')
+    ->withoutOverlapping(120)
+    ->runInBackground()
+    ->onFailure($onFailure('ai:search-volumes'))
+    ->description('Monthly Google search volumes for tracked AI questions');
+
 // Brand knowledge check: what each AI says about the client and its main competitors, monthly.
 Schedule::command('ai:brand-check')
     ->monthlyOn(1, '07:00')
