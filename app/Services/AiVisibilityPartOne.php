@@ -853,10 +853,7 @@ class AiVisibilityPartOne
     {
         foreach ($brands as $b) {
             foreach (AnswerAnalyzer::spellings($b) as $s) {
-                $pattern = preg_match('/^[\p{Latin}0-9 .\-&\']+$/u', $s)
-                    ? '/(?<![\p{L}\p{N}])'.preg_quote($s, '/').'(?![\p{L}\p{N}])/iu'
-                    : '/'.preg_quote($s, '/').'/u';
-                if (preg_match($pattern, $prompt)) {
+                if (preg_match(AnswerAnalyzer::pattern($s), $prompt)) {
                     return true;
                 }
             }

@@ -63,16 +63,23 @@ class AnswerAnalyzer
     {
         $best = null;
         foreach ($spellings as $s) {
-            // Latin spellings must stand alone as words; Arabic and other scripts match as written.
-            $pattern = preg_match('/^[\p{Latin}0-9 .\-&\']+$/u', $s)
-                ? '/(?<![\p{L}\p{N}])'.preg_quote($s, '/').'(?![\p{L}\p{N}])/iu'
-                : '/'.preg_quote($s, '/').'/u';
-            if (preg_match($pattern, $text, $m, PREG_OFFSET_CAPTURE)) {
+            if (preg_match(self::pattern($s), $text, $m, PREG_OFFSET_CAPTURE)) {
                 $best = $best === null ? $m[0][1] : min($best, $m[0][1]);
             }
         }
 
         return $best;
+    }
+
+    /**
+     * Latin spellings must stand alone as words. Arabic ones may carry an attached one- or two-letter prefix
+     * (و ف ب ك ل: "وبالعلا") but must not sit inside a longer word: العلا is not العلاج, دبي is not أدبي.
+     */
+    public static function pattern(string $s): string
+    {
+        return preg_match('/^[\p{Latin}0-9 .\-&\']+$/u', $s)
+            ? '/(?<![\p{L}\p{N}])'.preg_quote($s, '/').'(?![\p{L}\p{N}])/iu'
+            : '/(?<![\p{L}\p{N}])(?:[وفبكل]{1,2})?'.preg_quote($s, '/').'(?![\p{L}\p{N}])/u';
     }
 
     public static function sameSite(string $host, string $domain): bool

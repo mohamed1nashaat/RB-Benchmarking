@@ -80,6 +80,16 @@ class AiPromptTrackingTest extends TestCase
         $this->assertNull(collect($none['brands'])->firstWhere('name', 'Rashof')['rank']);
     }
 
+    public function test_arabic_names_take_a_prefix_but_never_match_inside_a_longer_word(): void
+    {
+        $a = new AnswerAnalyzer;
+        $alula = [['name' => 'AlUla', 'domain' => null, 'aliases' => ['العلا'], 'client' => true]];
+        $this->assertTrue($a->analyze('أفضل فنادق العلا الفاخرة', [], $alula)['mentioned']);
+        $this->assertTrue($a->analyze('ننصح بالإقامة وبالعلا أيضا', [], $alula)['mentioned']);
+        $this->assertFalse($a->analyze('مراكز العلاج والعلامات التجارية', [], $alula)['mentioned']);
+        $this->assertFalse($a->analyze('نادي أدبي', [], [['name' => 'Dubai', 'domain' => null, 'aliases' => ['دبي'], 'client' => true]])['mentioned']);
+    }
+
     public function test_each_engine_response_is_parsed_into_text_and_sources(): void
     {
         $this->fakeEngines();
