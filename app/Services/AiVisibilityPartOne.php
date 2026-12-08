@@ -656,6 +656,7 @@ class AiVisibilityPartOne
             // When the month has no answers: when the tracker started, and the first month that has them.
             'firstRun' => $first ? Carbon::parse($first)->format('j M Y') : null,
             'firstMonth' => $first ? Carbon::parse($first)->format('F Y') : null,
+            'firstDate' => $first ? substr((string) $first, 0, 10) : null,
             'brandSentiment' => $brandTone,
             'sentiment' => $named->isNotEmpty() ? ['pos' => $named->where('sentiment', 'positive')->count(), 'neu' => $named->where('sentiment', 'neutral')->count(), 'neg' => $named->where('sentiment', 'negative')->count(),
                 'men' => $named->count(), 's' => $named->where('sentiment', 'positive')->count() / $named->count()] : null,

@@ -217,6 +217,10 @@ class AiVisibilityPartOneTest extends TestCase
         $html = view('livewire.pages.client-dashboard.ai-report.av', ['av' => AiVisibilityPartOne::build($this->input(['runs' => $runs, 'from' => '2026-12-01', 'to' => '2026-12-31', 'today' => '2026-12-08']))])->render();
         $this->assertStringContainsString('Estimated: Google searches × AI naming rate', $html);
 
+        $this->assertStringContainsString('Tracking for Brand started on 7 Dec 2026', $html);   // the period starts before the first run
+        $only = AiVisibilityPartOne::build($this->input(['runs' => $runs, 'from' => '2026-12-07', 'to' => '2026-12-08', 'today' => '2026-12-08']));
+        $this->assertStringNotContainsString('Tracking for Brand started', view('livewire.pages.client-dashboard.ai-report.av', ['av' => $only])->render());
+
         $none = AiVisibilityPartOne::build($this->input(['runs' => array_map(fn ($r) => ['sv' => null] + $r, $runs), 'from' => '2026-12-01', 'to' => '2026-12-31', 'today' => '2026-12-08']))['visibility']['volume'];
         $this->assertNull($none['imp']);
     }

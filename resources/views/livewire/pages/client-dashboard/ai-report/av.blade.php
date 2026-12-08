@@ -274,6 +274,9 @@
     </div>
     <span class="av-pill {{ $V['available'] && $T['available'] ? 'real' : 'warn' }}">Visibility: {{ ! $V['available'] ? 'no answers' : ($isTrk ? 'weekly tracker' : 'Semrush '.$V['captured']) }}{{ $G ? ' · Search Console' : '' }} · Traffic: {{ $T['available'] ? 'GA4 live sync' : 'no data' }}</span>
   </header>
+  @if(($av['range'] ?? null) && ($TR['firstDate'] ?? null) && $av['range']['from'] < $TR['firstDate'] && $av['range']['to'] >= $TR['firstDate'])
+    <p class="av-note" data-testid="av-tracking-start">Tracking for {{ $client }} started on {{ $TR['firstRun'] }}, so every period that includes it shows the same answers ({{ implode(', ', $V['runDates'] ?? []) }}). Periods will differ as weekly runs build up: a new run every Monday.</p>
+  @endif
 
   <section class="av-sec" id="overview">
     <h2 class="av-sh">Overview</h2>
