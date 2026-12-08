@@ -96,7 +96,7 @@ return [
         'max_prompts' => (int) env('AI_TRACKING_MAX_PROMPTS', 50),
         'sentiment' => env('AI_TRACKING_SENTIMENT', 'ollama'),
         'openai' => ['key' => env('OPENAI_API_KEY'), 'model' => env('AI_TRACKING_OPENAI_MODEL', 'gpt-5-mini')],
-        'gemini' => ['key' => env('GEMINI_API_KEY'), 'model' => env('AI_TRACKING_GEMINI_MODEL', 'gemini-2.5-flash')],
+        'gemini' => ['key' => env('GEMINI_API_KEY'), 'model' => env('AI_TRACKING_GEMINI_MODEL', 'gemini-2.5-flash'), 'fallback' => env('AI_TRACKING_GEMINI_FALLBACK', 'gemini-3-flash-preview')],
         'perplexity' => ['key' => env('PERPLEXITY_API_KEY'), 'model' => env('AI_TRACKING_PERPLEXITY_MODEL', 'sonar')],
         // Simulated: an open model on Ollama Cloud, reported apart from the real assistants.
         'ollama' => ['key' => env('AI_TRACKING_OLLAMA_KEY', env('OLLAMA_API_KEY')), 'host' => env('AI_TRACKING_OLLAMA_HOST', 'https://ollama.com'), 'model' => env('AI_TRACKING_OLLAMA_MODEL', 'gpt-oss:120b')],
@@ -106,7 +106,7 @@ return [
         // or listed in 'via' ("gemini,perplexity", or "dataforseo" for all). Paid from DataForSEO credit.
         'via' => env('AI_TRACKING_VIA', 'direct'),
         // Assistants whose web answers come from their real consumer app, opened from the asking country (DataForSEO LLM Scraper).
-        'scraper' => env('AI_TRACKING_SCRAPER', 'chatgpt,gemini'),
+        'scraper' => env('AI_TRACKING_SCRAPER', 'chatgpt,gemini'), // "none": ask ChatGPT and Gemini with our own keys (cheaper)
         'dataforseo' => ['login' => env('DATAFORSEO_LOGIN'), 'password' => env('DATAFORSEO_PASSWORD')],
     ],
 

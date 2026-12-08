@@ -178,7 +178,8 @@ class AiEngineClient
             $tool['user_location'] = ['type' => 'approximate', 'country' => strtoupper($country)];
         }
         $model = self::model('chatgpt');
-        $body = ['model' => $model, 'input' => $prompt] + ($web ? ['tools' => [$tool]] : []);
+        // 'required': the API otherwise often answers from memory with no links, unlike the ChatGPT app.
+        $body = ['model' => $model, 'input' => $prompt] + ($web ? ['tools' => [$tool], 'tool_choice' => 'required'] : []);
         $r = $this->http()->withToken(config('services.ai_tracking.openai.key'))
             ->post('https://api.openai.com/v1/responses', $body)
             ->throw()->json();
@@ -208,10 +209,16 @@ class AiEngineClient
     private function gemini(string $prompt, bool $web = true): array
     {
         $model = self::model('gemini');
-        $r = $this->http()->withHeaders(['x-goog-api-key' => config('services.ai_tracking.gemini.key')])
-            ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent", [
-                'contents' => [['parts' => [['text' => $prompt]]]],
-            ] + ($web ? ['tools' => [['google_search' => (object) []]]] : []))->throw()->json();
+        $body = ['contents' => [['parts' => [['text' => $prompt]]]]] + ($web ? ['tools' => [['google_search' => (object) []]]] : []);
+        $post = fn (string $m) => $this->http()->withHeaders(['x-goog-api-key' => config('services.ai_tracking.gemini.key')])
+            ->post("https://generativelanguage.googleapis.com/v1beta/models/{$m}:generateContent", $body);
+        $res = $post($model);
+        // Google's newest model is often "experiencing high demand" (503): ask the fallback model instead.
+        $fallback = (string) config('services.ai_tracking.gemini.fallback');
+        if (in_array($res->status(), [429, 503], true) && $fallback !== '' && $fallback !== $model) {
+            $res = $post($model = $fallback);
+        }
+        $r = $res->throw()->json();
 
         $cand = $r['candidates'][0] ?? [];
         $text = collect($cand['content']['parts'] ?? [])->pluck('text')->filter()->implode("\n");

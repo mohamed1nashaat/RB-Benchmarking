@@ -95,8 +95,25 @@ class AiPromptTrackingTest extends TestCase
         $px = $c->ask('perplexity', 'best honey', 'sa');
         $this->assertSame(['rashof.com', 'amazon.sa'], array_column($px['sources'], 'domain'));
 
-        Http::assertSent(fn ($req) => str_contains($req->url(), 'openai') && $req['tools'][0]['type'] === 'web_search' && $req['tools'][0]['user_location']['country'] === 'SA');
+        Http::assertSent(fn ($req) => str_contains($req->url(), 'openai') && $req['tools'][0]['type'] === 'web_search' && $req['tools'][0]['user_location']['country'] === 'SA' && $req['tool_choice'] === 'required');
         Http::assertSent(fn ($req) => str_contains($req->url(), 'generativelanguage') && $req->hasHeader('x-goog-api-key', 'test-gemini') && ! str_contains($req->url(), 'key='));
+    }
+
+    public function test_gemini_asks_the_fallback_model_when_the_newest_one_is_busy(): void
+    {
+        \Illuminate\Support\Sleep::fake();
+        config(['services.ai_tracking.gemini.fallback' => 'gemini-spare']);
+        Http::fake([
+            'generativelanguage.googleapis.com/v1beta/models/gemini-test:*' => Http::response(['error' => ['code' => 503, 'message' => 'high demand']], 503),
+            'generativelanguage.googleapis.com/v1beta/models/gemini-spare:*' => Http::response(['modelVersion' => 'gemini-spare', 'candidates' => [[
+                'content' => ['parts' => [['text' => 'Try Al Shifa honey.']]],
+                'groundingMetadata' => ['groundingChunks' => [['web' => ['uri' => 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/x', 'title' => 'noon.com']]]],
+            ]]]),
+        ]);
+
+        $gem = (new AiEngineClient)->ask('gemini', 'best honey');
+
+        $this->assertSame(['gemini-spare', 'noon.com'], [$gem['model'], $gem['sources'][0]['domain']]);
     }
 
     public function test_weekly_run_stores_results_skips_repeats_and_records_errors(): void
