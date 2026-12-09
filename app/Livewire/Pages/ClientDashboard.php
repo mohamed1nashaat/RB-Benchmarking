@@ -672,91 +672,11 @@ class ClientDashboard extends Component
                 return;
             }
 
-            $startDate = now()->subMonths(24)->startOfMonth()->format('Y-m-d');
-            $endDate   = now()->format('Y-m-d');
+            $imported = app(\App\Services\AiVisibilityLiveSync::class)->sync(Tenant::findOrFail($this->clientId), $integration);
+            if ($imported === null) {
+                $this->aiSyncError = \App\Services\AiVisibilityLiveSync::NO_DATA;
 
-            $ga4MonthData = [];
-            if ($this->seoGa4PropertyId) {
-                $ga4MonthData = app(GA4AnalyticsService::class)
-                    ->getAiTrafficByMonth($integration, $this->seoGa4PropertyId, $startDate, $endDate);
-            }
-
-            $gscMonthData = [];
-            if ($this->seoSearchConsoleSite) {
-                $gscMonthData = app(SearchConsoleService::class)
-                    ->getAiImpressionsByMonth($integration, $this->seoSearchConsoleSite, $startDate, $endDate);
-            }
-
-            if (empty($ga4MonthData) && empty($gscMonthData)) {
-                $this->aiSyncError = 'No data returned. Configure GA4 Property ID and Search Console site in the SEO tab.';
                 return;
-            }
-
-            $months   = array_unique(array_merge(array_keys($ga4MonthData), array_keys($gscMonthData)));
-            $imported = 0;
-
-            foreach ($months as $month) {
-                $ga4 = $ga4MonthData[$month] ?? [];
-                $gsc = $gscMonthData[$month] ?? [];
-                $row = AiVisibilityMonth::firstOrNew(['tenant_id' => $this->clientId, 'month' => $month]);
-
-                // Write a field only when the API actually returned it. GA4 has no
-                // AI Assistant row for months without AI traffic, and Search Console
-                // never returns AI impressions, so imported values stay untouched.
-                if (!empty($ga4['total_sessions'])) {
-                    $row->total_sessions = $ga4['total_sessions'];
-                    // Site key events and revenue for the same days, so "conversion vs site" compares like with like.
-                    $row->total_key_events = $ga4['total_key_events'] ?? $row->total_key_events;
-                    $row->total_revenue = $ga4['total_revenue'] ?? $row->total_revenue;
-                }
-                if (array_key_exists('ai_sessions', $ga4)) {
-                    $row->ai_sessions   = $ga4['ai_sessions'];
-                    $row->ai_key_events = $ga4['ai_key_events'];
-                    $row->ai_revenue    = round((float) $ga4['ai_revenue'], 2);
-                }
-                if (!empty($gsc['total_impressions'])) {
-                    $row->total_impressions = $gsc['total_impressions'];
-                    $row->gsc_clicks        = $gsc['gsc_clicks'];
-                    $row->gsc_ctr           = $gsc['gsc_clicks'] / $gsc['total_impressions'];
-                }
-                // Derived shares are fractions (0–1), the same as the workbook import.
-                if ($row->ai_sessions && $row->total_sessions) {
-                    $row->ai_session_share       = $row->ai_sessions / $row->total_sessions;
-                    $row->ai_key_event_rate      = $row->ai_key_events / $row->ai_sessions;
-                    $row->ai_revenue_per_session = $row->ai_revenue / $row->ai_sessions;
-                }
-                if ($row->ai_impressions && $row->total_impressions) {
-                    $row->ai_impression_share = $row->ai_impressions / $row->total_impressions;
-                }
-                if ($row->isDirty()) {
-                    $row->save();
-                    $imported++;
-                }
-            }
-
-            // Diagnostics tables (channel split, AI platforms, AI funnel, AI landing
-            // pages by month) go into the report's own table store, merged by month,
-            // so the imported Search Console / Clarity data is never replaced.
-            if ($this->seoGa4PropertyId) {
-                $tables = app(GA4AnalyticsService::class)
-                    ->getAiReportTables($integration, $this->seoGa4PropertyId, $startDate, $endDate);
-                if ($tables) {
-                    $snapshot = AiVisibilitySnapshot::where('tenant_id', $this->clientId)
-                        ->whereNotNull('report_tables')->latest('report_month')->first()
-                        ?? AiVisibilitySnapshot::firstOrNew(
-                            ['tenant_id' => $this->clientId, 'report_month' => now()->subMonth()->format('Y-m')],
-                            ['snapshot_date' => now()->toDateString(), 'filename' => 'live-sync-' . now()->format('Y-m-d')]
-                        );
-                    $merged = $snapshot->report_tables ?? [];
-                    foreach ($tables as $key => $byMonth) {
-                        $merged[$key] = array_replace($merged[$key] ?? [], $byMonth);
-                        ksort($merged[$key]);
-                    }
-                    $merged['live_sync'] = ['ga4_at' => now()->toIso8601String(), 'from' => $startDate, 'to' => $endDate];
-                    $snapshot->report_tables = $merged;
-                    $snapshot->save();
-                    $imported++;
-                }
             }
 
             if ($imported === 0) {

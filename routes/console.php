@@ -245,6 +245,15 @@ Schedule::command('sprout:sync --days=90 --linked')
     ->onFailure($onFailure('sprout:sync --days=90'))
     ->description('Monthly Sprout Social refresh of the last 90 days');
 
+// AI Visibility report: GA4 and Search Console for every client that has them, daily, so the traffic
+// sections stay current without anyone pressing "Sync live data". Yesterday is complete by 05:45 Riyadh.
+Schedule::command('ai:sync-ga4')
+    ->dailyAt('02:45')
+    ->withoutOverlapping(120)
+    ->runInBackground()
+    ->onFailure($onFailure('ai:sync-ga4'))
+    ->description('Daily GA4 and Search Console sync for the AI Visibility report');
+
 // Monthly Google searches for each tracked question, per asking country: the AI report's impressions estimate
 // when Search Console has no numbers. DataForSEO, about $0.08 per 1,000 questions.
 Schedule::command('ai:search-volumes')
