@@ -13,7 +13,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Runs a client's tracked prompts through each AI assistant once a week and
+ * Runs a client's tracked prompts through each AI assistant once a month and
  * stores who was named, in what order, and which sites were cited.
  */
 class PromptTracker
@@ -54,13 +54,14 @@ class PromptTracker
         $prompts = AiTrackedPrompt::where('tenant_id', $profile->tenant_id)->where('active', true)
             ->orderByDesc('volume')->orderBy('id')->limit($limit)->get();
         $today = Carbon::today();
-        $weekStart = $today->copy()->startOfWeek();
+        // One answer per question and source each month: a re-run only asks what has no answer yet.
+        $monthStart = $today->copy()->startOfMonth();
         $stats = ['asked' => 0, 'skipped' => 0, 'failed' => 0];
 
         foreach ($prompts as $prompt) {
             foreach ($engines as $engine) {
                 $exists = AiPromptRun::where('ai_tracked_prompt_id', $prompt->id)->where('engine', $engine)
-                    ->where('status', 'ok')->whereBetween('run_on', [$weekStart->toDateString(), $today->toDateString()])->exists();
+                    ->where('status', 'ok')->whereBetween('run_on', [$monthStart->toDateString(), $today->toDateString()])->exists();
                 if ($exists && ! $force) {
                     $stats['skipped']++;
 

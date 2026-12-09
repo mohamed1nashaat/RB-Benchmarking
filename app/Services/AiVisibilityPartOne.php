@@ -17,7 +17,7 @@ use Illuminate\Support\Collection;
  * Data for the AI Visibility report (Part 1: visibility, market and competitors, AI traffic).
  *
  * Sources, all read from the database:
- *  - Weekly prompt tracker answers (ai_prompt_runs): every visibility section (mentions, citations, share of
+ *  - Monthly prompt tracker answers (ai_prompt_runs): every visibility section (mentions, citations, share of
  *    voice, countries, AI sources, market, topics), sentiment and third-party cited domains. Simulated engines
  *    (the open model) are left out.
  *  - Search Console (ai_visibility_months.ai_impressions + report_tables.gsc_daily): observed Google AI Overviews
@@ -139,7 +139,7 @@ class AiVisibilityPartOne
             'brands' => $brands,
         ];
 
-        // The weekly tracker replaces Semrush wherever it has answers for the month; Semrush only fills older months.
+        // The monthly tracker replaces Semrush wherever it has answers for the month; Semrush only fills older months.
         $trk = self::trackerVisibility($in['runs'] ?? [], $inPeriod, $brands, $nonBranded);
         $vis = $trk['available'] ? $trk : ['source' => 'semrush'] + self::visibility($sem, $brands, $nonBranded);
         // Impressions: observed Search Console numbers beat the Semrush estimate whenever they exist.
@@ -393,7 +393,7 @@ class AiVisibilityPartOne
     }
 
     /**
-     * Every visibility section from the weekly tracker's answers in this month (real AI sources only).
+     * Every visibility section from the monthly tracker's answers in this month (real AI sources only).
      * Same shape as visibility(), so the view does not care which source it got.
      */
     private static function trackerVisibility(array $runs, callable $inPeriod, array $brands, callable $nonBranded): array
@@ -628,7 +628,7 @@ class AiVisibilityPartOne
         ];
     }
 
-    /** Sentiment and third-party sources from the weekly prompt tracker (real AI answers). */
+    /** Sentiment and third-party sources from the monthly prompt tracker (real AI answers). */
     private static function tracker(array $runs, callable $inPeriod, array $brands, callable $nonBranded): array
     {
         $first = collect($runs)->reject(fn ($r) => AiEngineClient::simulated($r['engine']))->min('run_on');
@@ -854,7 +854,7 @@ class AiVisibilityPartOne
         $isTrk = ($v['source'] ?? null) === 'tracker';
         $trPages = collect($tr['pages'] ?? [])->sum('total') > 0;
         $real = array_filter($engines, fn ($e) => ! AiEngineClient::simulated($e));
-        $trackerName = 'Weekly AI question tracker'.($real ? ' ('.count($real).' AI sources)' : '');
+        $trackerName = 'Monthly AI question tracker'.($real ? ' ('.count($real).' AI sources)' : '');
         $trackerTag = [$trackerName, $tr['answers'] > 0];
         $stack = fn (array $tags) => array_map(fn ($x) => is_array($x) ? $x : [$x, true], $tags);
         $missing = $v['available'] ? $v['market']['missing'] : [];

@@ -14,7 +14,7 @@
         ? '<img class="av-flag" src="'.asset('flags/4x3/'.$cc.'.svg').'" alt="" width="18" height="14">' : '';
     $nb = fn ($v) => $v === null ? '—' : $v;
     $isTrk = ($V['source'] ?? null) === 'tracker';
-    $noSem = 'No AI answers for '.$av['monthLabel'].': the weekly tracker did not run that month and no Semrush capture covers it.';
+    $noSem = 'No AI answers for '.$av['monthLabel'].': the monthly tracker did not run that month and no Semrush capture covers it.';
     $G = $V['volume']['gsc'] ?? null;
     $gscSpan = $G && $G['partial'] && $G['to'] ? $G['from'].' to '.$G['to'] : null;
 
@@ -122,7 +122,7 @@
     $semSrc = ! $V['available']
         ? 'No tracker answers and no Semrush capture for '.$av['monthLabel'].'.'
         : ($isTrk
-            ? 'Weekly AI question tracker: '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' tracked questions in '.$av['monthLabel'].' (runs on '.implode(', ', $V['runDates']).'), from '.implode(', ', array_column($V['llm'], 0)).'. The simulated open model is left out.'
+            ? 'Monthly AI question tracker: '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' tracked questions in '.$av['monthLabel'].' (runs on '.implode(', ', $V['runDates']).'), from '.implode(', ', array_column($V['llm'], 0)).'. The simulated open model is left out.'
             : 'Semrush AI Visibility exports (being replaced; the tracker has no answers for this month), captured '.$V['captured'].'. For '.$client.': '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' prompts on '.implode(', ', array_column($V['llm'], 0)).'.');
     $ownN = collect($mk['brands'] ?? [])->filter(fn ($k) => $isMine($k) && ! $B[$k]['client'])->count();
     $mkSrc = ! $mk ? '' : ($isTrk ? ($ownN
@@ -130,7 +130,7 @@
             : ' '.$client.' and its '.(count($mk['brands']) - 1).' main competitors are counted (the first in the Competitors tab order).')
         : ' Brands with a prompt export: '.collect($mk['brands'])->map(fn ($k) => $B[$k]['name'])->implode(', ').'.'.($mk['missing'] ? ' Not included yet: '.implode(', ', $mk['missing']).'.' : ''));
     $menHow = $isTrk
-        ? 'Mentions: tracker answers that name '.$client.'. Citations: answers that link to one of '.$client.'\'s pages. Every weekly run counts, so a full month holds about four runs.'
+        ? 'Mentions: tracker answers that name '.$client.'. Citations: answers that link to one of '.$client.'\'s pages. The questions are asked once a month, so each month adds one run; a longer period counts every run in it.'
         : 'Mentions: answers in the Semrush prompts export that name '.$client.'. Citations: answers that link to one of '.$client.'\'s pages.';
     $impHow = ($vol['impSource'] ?? null) === 'gsc'
         ? 'Impressions: how often Google showed '.$client.'\'s site inside AI Overviews and AI Mode, counted by Search Console. Observed, not estimated'.($gscSpan ? '; this month\'s export covers '.$gscSpan.' only' : '').'.'
@@ -139,7 +139,7 @@
             : (($vol['impSource'] ?? null) === 'estimate'
                 ? 'Impressions: no Search Console numbers for this period, so this is an estimate: each tracked question\'s monthly Google searches in the country it is asked from ('.number_format($vol['est']['searches']).' searches across '.number_format($vol['est']['questions']).' questions that have any), times the share of AI answers to it that name '.$client.', added up.'
                 : 'Impressions: no Search Console numbers for this period, and the tracked questions have no Google search volumes yet.'));
-    $trSrc = 'Weekly prompt tracker: the tracked questions are asked every Monday on each AI source and the full answers are stored. '.number_format($TR['answers']).' answers in '.$av['monthLabel'].'.';
+    $trSrc = 'Monthly prompt tracker: the tracked questions are asked on the 1st of every month on each AI source and the full answers are stored. '.number_format($TR['answers']).' answers in '.$av['monthLabel'].'.';
     $nbHow = 'Only questions that name no tracked brand count, so brand searches do not inflate anyone\'s share.';
     $why = [
         'vol' => [
@@ -230,7 +230,7 @@
         ],
         'pages' => [
             'Pages on the chosen brand\'s own site that tracker answers link to, counted once per answer (the same article under different addresses counts once). The share is the page\'s links divided by all links to that brand\'s site. Pick the brand in the menu.',
-            'Weekly AI question tracker: the links each AI gave in its answers in '.$av['monthLabel'].'. For '.$client.', Microsoft Clarity\'s Copilot citations fill in only when the tracker has no links.',
+            'Monthly AI question tracker: the links each AI gave in its answers in '.$av['monthLabel'].'. For '.$client.', Microsoft Clarity\'s Copilot citations fill in only when the tracker has no links.',
             'The pages AI trusts, for '.$client.' and each competitor. Keep '.$client.'\'s current, and look at the competitor pages AI prefers when planning new ones.',
         ],
         'doms' => [
@@ -277,10 +277,10 @@
       <h1 class="av-title">AI Visibility Report · {{ $client }}</h1>
       <p class="av-sub">Part 1: AI visibility, market and competitors · {{ $av['monthLabel'] }}@if($V['available']) · {{ number_format($V['nonBrandedPrompts']) }} non-branded questions, {{ $V['models'] }} AI sources, {{ $isTrk ? 'tracker runs '.implode(', ', $V['runDates']) : 'Semrush capture '.$V['captured'] }}@endif</p>
     </div>
-    <span class="av-pill {{ $V['available'] && $T['available'] ? 'real' : 'warn' }}">Visibility: {{ ! $V['available'] ? 'no answers' : ($isTrk ? 'weekly tracker' : 'Semrush '.$V['captured']) }}{{ $G ? ' · Search Console' : '' }} · Traffic: {{ $T['available'] ? 'GA4 live sync' : 'no data' }}</span>
+    <span class="av-pill {{ $V['available'] && $T['available'] ? 'real' : 'warn' }}">Visibility: {{ ! $V['available'] ? 'no answers' : ($isTrk ? 'monthly tracker' : 'Semrush '.$V['captured']) }}{{ $G ? ' · Search Console' : '' }} · Traffic: {{ $T['available'] ? 'GA4 live sync' : 'no data' }}</span>
   </header>
   @if(($av['range'] ?? null) && ($TR['firstDate'] ?? null) && $av['range']['from'] < $TR['firstDate'] && $av['range']['to'] >= $TR['firstDate'])
-    <p class="av-note" data-testid="av-tracking-start">Tracking for {{ $client }} started on {{ $TR['firstRun'] }}, so every period that includes it shows the same answers ({{ implode(', ', $V['runDates'] ?? []) }}). Periods will differ as weekly runs build up: a new run every Monday.</p>
+    <p class="av-note" data-testid="av-tracking-start">Tracking for {{ $client }} started on {{ $TR['firstRun'] }}, so every period that includes it shows the same answers ({{ implode(', ', $V['runDates'] ?? []) }}). Periods will differ as monthly runs build up: a new run on the 1st of every month.</p>
   @endif
 
   <section class="av-sec" id="overview">
@@ -314,7 +314,7 @@
           <p class="av-note">Green is positive, grey neutral, orange negative, each out of all rated mentions.</p>
         @else
           <p class="av-big">—</p>
-          <p class="av-note">No sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}</p>
+          <p class="av-note">No sentiment for {{ $av['monthLabel'] }}. It comes from the monthly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}</p>
         @endif
       </div>
       <div class="av-mod">
@@ -412,9 +412,9 @@
             </div>
           @endforeach
         </div>
-        <p class="av-note">Positive, neutral and negative mentions, each out of all rated mentions, from the weekly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
+        <p class="av-note">Positive, neutral and negative mentions, each out of all rated mentions, from the monthly prompt tracker's answers in {{ $av['monthLabel'] }}. Brands the AIs did not name are left out.</p>
       @else
-        <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }}. It comes from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}</p>
+        <p class="av-note">No competitor sentiment for {{ $av['monthLabel'] }}. It comes from the monthly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see it.' : ', and none are stored yet.' }}</p>
       @endif
     </div>
     <div class="av-mod">
@@ -455,7 +455,7 @@
       <div class="av-mod">
         <div class="av-mh"><div><p class="av-mt">Top domains cited on non-branded topics</p><p class="av-ms">Third-party sources, share of all non-brand citations</p></div>{!! $eye('doms') !!}</div>
         @if($TR['domains'])<div class="av-bars">{!! $bars($TR['domains'], $pct) !!}</div>
-        @else<p class="av-note">No source list for {{ $av['monthLabel'] }}. The domains come from the weekly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see them.' : ', and none are stored yet.' }}</p>@endif
+        @else<p class="av-note">No source list for {{ $av['monthLabel'] }}. The domains come from the monthly tracker's answers{{ $TR['firstRun'] ? ', and the tracker started on '.$TR['firstRun'].'. Choose '.$TR['firstMonth'].' in the month menu to see them.' : ', and none are stored yet.' }}</p>@endif
       </div>
     </div>
   </section>
@@ -483,7 +483,7 @@
         </table></div>
       </div>
     @endforeach
-    <p class="av-note">Every answer from the weekly tracker in {{ $av['monthLabel'] }}, branded questions included, except questions that name the row itself. The cards above use {{ $client }} and its main competitors only.</p>
+    <p class="av-note">Every answer from the monthly tracker in {{ $av['monthLabel'] }}, branded questions included, except questions that name the row itself. The cards above use {{ $client }} and its main competitors only.</p>
   </section>
   @endif
 
@@ -571,18 +571,18 @@
           <div><span>{{ $sec }}@if($what)<small>{{ $what }}</small>@endif</span><span class="{{ $cls }}">{{ $status }}<small>{{ $detail }}</small></span><span class="av-stack">@foreach($stack as [$tag, $live])<b @class(['next' => ! $live])>{{ $tag }}</b>@endforeach</span></div>
         @endforeach
       </div>
-      <p class="av-pipe"><b>Pipeline for every section:</b> source export or connector → upload or live sync in Data &amp; settings → stored in the <b>MySQL</b> database (weekly tracker answers, monthly GA4 and Search Console rows, workbook tables; Semrush reports only for months before the tracker) → <b>AiVisibilityPartOne</b> works out every metric once → this report.</p>
+      <p class="av-pipe"><b>Pipeline for every section:</b> source export or connector → upload or live sync in Data &amp; settings → stored in the <b>MySQL</b> database (monthly tracker answers, monthly GA4 and Search Console rows, workbook tables; Semrush reports only for months before the tracker) → <b>AiVisibilityPartOne</b> works out every metric once → this report.</p>
     </div>
   </section>
 
   <details>
     <summary>Definitions and method</summary>
     <ul>
-      @if($isTrk)<li><b>The visibility sections come from the weekly AI question tracker</b>: the tracked questions are asked every Monday on ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews and AI Mode, and the full answers are stored. {{ $av['monthLabel'] }} has {{ number_format($V['answers']) }} answers. The simulated open model is left out.</li>
-      @else<li><b>The visibility sections come from Semrush AI Visibility</b>, which is being replaced: the weekly tracker has no answers for {{ $av['monthLabel'] }}{{ $V['available'] ? ', so the Semrush capture of '.$V['captured'].' is shown' : '' }}. Competitors without a prompt export appear only in share of voice.</li>@endif
+      @if($isTrk)<li><b>The visibility sections come from the monthly AI question tracker</b>: the tracked questions are asked on the 1st of every month on ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews and AI Mode, and the full answers are stored. {{ $av['monthLabel'] }} has {{ number_format($V['answers']) }} answers. The simulated open model is left out.</li>
+      @else<li><b>The visibility sections come from Semrush AI Visibility</b>, which is being replaced: the monthly tracker has no answers for {{ $av['monthLabel'] }}{{ $V['available'] ? ', so the Semrush capture of '.$V['captured'].' is shown' : '' }}. Competitors without a prompt export appear only in share of voice.</li>@endif
       <li><b>Mention</b>: one answer (one question, one AI source, one country) that names the brand. <b>Citation</b>: a link to a page on the brand's own domain inside an answer.</li>
       <li><b>Share of voice</b>: the brand's mentions plus citations, divided by the mentions plus citations of {{ $client }} and its main competitors (the first {{ \App\Services\AiVisibilityPartOne::MAIN_COMPETITORS }} in the Competitors tab order){{ $isTrk ? '' : ' that have a Semrush summary' }}.</li>
-      <li><b>Sentiment</b>: positive mentions divided by all mentions of that brand, from the weekly prompt tracker's answers.</li>
+      <li><b>Sentiment</b>: positive mentions divided by all mentions of that brand, from the monthly prompt tracker's answers.</li>
       <li><b>Impressions</b>: how often Google showed {{ $client }}'s site in AI Overviews and AI Mode, from Search Console (observed). Other AI assistants publish no impression counts. Only when a month has no Search Console numbers does the report fall back to Semrush's estimate.</li>
       <li><b>Country</b>: the location the question was asked from, not where a reader sits. The report lists the top 5 by mentions.</li>
       <li><b>AI traffic and behaviour is real data</b> from {{ $client }}'s GA4 (live sync) and the Clarity export filtered to AI visitors. AI sessions are a floor: Google AI Overviews clicks arrive as Google organic, and some assistants send no referrer. Top cited pages are, for each brand, the pages on its own site that tracker answers link to; Clarity's Copilot citations fill in for {{ $client }} only when the tracker has none.</li>

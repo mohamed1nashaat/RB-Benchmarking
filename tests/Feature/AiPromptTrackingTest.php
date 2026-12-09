@@ -147,7 +147,7 @@ class AiPromptTrackingTest extends TestCase
         $this->assertSame(['gemini-spare', 'noon.com'], [$gem['model'], $gem['sources'][0]['domain']]);
     }
 
-    public function test_weekly_run_stores_results_skips_repeats_and_records_errors(): void
+    public function test_monthly_run_stores_results_skips_repeats_and_records_errors(): void
     {
         $this->fakeEngines();
         $t = Tenant::factory()->create(['name' => 'Al Shifa']);
@@ -163,6 +163,11 @@ class AiPromptTrackingTest extends TestCase
         $this->assertSame([false, null], [$runs['perplexity']->brand_mentioned, $runs['perplexity']->brand_rank]);
 
         $this->assertSame(['asked' => 0, 'skipped' => 3, 'failed' => 0], app(PromptTracker::class)->run($profile));
+        // One answer per source each month: an answer from the 1st still counts, last month's does not.
+        AiPromptRun::where('engine', 'chatgpt')->update(['run_on' => now()->startOfMonth()->toDateString()]);
+        $this->assertSame(['asked' => 0, 'skipped' => 3, 'failed' => 0], app(PromptTracker::class)->run($profile));
+        AiPromptRun::where('engine', 'chatgpt')->update(['run_on' => now()->startOfMonth()->subDay()->toDateString()]);
+        $this->assertSame(['asked' => 1, 'skipped' => 2, 'failed' => 0], app(PromptTracker::class)->run($profile));
 
         Http::swap(new \Illuminate\Http\Client\Factory);
         Http::fake(['api.perplexity.ai/*' => Http::response(['error' => 'bad key'], 401)]);

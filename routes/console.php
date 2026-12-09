@@ -215,15 +215,17 @@ Schedule::command('ai:embed-metrics --days=30')
     ->onFailure($onFailure('ai:embed-metrics'))
     ->description('Nightly AI vector embedding of ad metrics and benchmarks');
 
-// AI prompt tracking: ask every client's tracked questions to each AI source weekly.
+// AI prompt tracking: ask every client's tracked questions to each AI source once a month, on the 1st.
 // One job per source, side by side, so a 200-question list finishes in about an hour instead of five.
+// Monthly keeps the paid sources affordable (DataForSEO price per answer, Dec 2026: $0.004 Google AI Overviews
+// or AI Mode, $0.006 Perplexity, $0.025 Claude). Re-running in the same month only fills failed questions.
 foreach (array_keys(\App\Services\AiTracking\AiEngineClient::ENGINES) as $engine) {
     Schedule::command('ai:track-prompts', ['--engine' => $engine])
-        ->weeklyOn(1, '05:00')
+        ->monthlyOn(1, '05:00')
         ->withoutOverlapping(360)
         ->runInBackground()
         ->onFailure($onFailure('ai:track-prompts --engine='.$engine))
-        ->description('Weekly AI prompt tracking: '.$engine.' (mentions, rank, citations)');
+        ->description('Monthly AI prompt tracking: '.$engine.' (mentions, rank, citations)');
 }
 
 // Sprout Social: organic social numbers for the Social tab. Re-reads the last 7 days, since Sprout's numbers

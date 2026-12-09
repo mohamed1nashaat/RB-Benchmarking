@@ -9,7 +9,7 @@ use Illuminate\Console\Command;
 
 class TrackAiPrompts extends Command
 {
-    protected $signature = 'ai:track-prompts {--tenant=* : Only these client IDs} {--engine=* : chatgpt, gemini, perplexity, claude, google_ai_overview, google_ai_mode or ollama} {--limit= : Max prompts per client} {--force : Ask again even if already asked this week} {--seed : Copy Semrush prompts in first} {--rescore : Only re-score saved answers against the current competitor names; asks no AI} {--sentiment : With --rescore, also rate the tone of named brands that have none yet (Ollama)}';
+    protected $signature = 'ai:track-prompts {--tenant=* : Only these client IDs} {--engine=* : chatgpt, gemini, perplexity, claude, google_ai_overview, google_ai_mode or ollama} {--limit= : Max prompts per client} {--force : Ask again even if already asked this month} {--seed : Copy Semrush prompts in first} {--rescore : Only re-score saved answers against the current competitor names; asks no AI} {--sentiment : With --rescore, also rate the tone of named brands that have none yet (Ollama)}';
 
     protected $description = 'Ask each client\'s tracked prompts to ChatGPT, Gemini and Perplexity and record mentions, rank and citations';
 
@@ -46,7 +46,7 @@ class TrackAiPrompts extends Command
             $engines = $tracker->enginesFor($profile, $this->option('engine'));
             $this->line("Client {$profile->tenant_id}: ".implode(', ', array_map([AiEngineClient::class, 'label'], $engines)));
             $stats = $tracker->run($profile, $this->option('engine'), (bool) $this->option('force'), $this->option('limit') ? (int) $this->option('limit') : null);
-            $this->info("  asked {$stats['asked']}, already done this week {$stats['skipped']}, failed {$stats['failed']}");
+            $this->info("  asked {$stats['asked']}, already done this month {$stats['skipped']}, failed {$stats['failed']}");
         }
 
         return self::SUCCESS;
