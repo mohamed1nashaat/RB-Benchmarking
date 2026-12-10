@@ -439,4 +439,23 @@ class AiPromptTrackingTest extends TestCase
         $answer('chatgpt', '2027-01-01');
         $this->assertNull($since());                    // two months: the filter is back
     }
+
+    public function test_a_brand_page_on_a_shared_site_counts_only_its_own_links(): void
+    {
+        $this->assertNull(AiEngineClient::sitePath('https://shebara.sa/en/'));
+        $path = AiEngineClient::sitePath('https://www.marriott.com/en-us/hotels/ejhxr-the-st-regis-red-sea-resort/');
+        $this->assertSame('ejhxr-the-st-regis-red-sea-resort', $path);
+        $brand = ['name' => 'The St. Regis Red Sea Resort', 'domain' => 'marriott.com', 'path' => $path, 'aliases' => []];
+        $link = fn (string $url, ?string $domain = null) => ['url' => $url, 'domain' => $domain ?? AiEngineClient::domainOf($url)];
+
+        $this->assertTrue(AnswerAnalyzer::linksTo($link('https://www.marriott.com/ar/hotels/ejhxr-the-st-regis-red-sea-resort/rooms/'), 'marriott.com', $path));
+        $this->assertFalse(AnswerAnalyzer::linksTo($link('https://www.marriott.com/en-us/hotels/dxbam-al-maha-a-luxury-collection-desert-resort-and-spa-dubai/'), 'marriott.com', $path));
+        $this->assertFalse(AnswerAnalyzer::linksTo($link('https://www.google.com/goto?url=x', 'marriott.com'), 'marriott.com', $path));   // a redirect cannot be checked
+        $this->assertTrue(AnswerAnalyzer::linksTo($link('https://www.google.com/goto?url=x', 'shebara.sa'), 'shebara.sa'));            // a whole site still can
+
+        // "Marriott" in an answer is not the St. Regis.
+        $this->assertNotContains('marriott', AnswerAnalyzer::spellings($brand));
+        $a = (new AnswerAnalyzer)->analyze('Marriott has many hotels.', [$link('https://www.marriott.com/en-us/hotels/ejhxr-the-st-regis-red-sea-resort/')], [['name' => 'Client', 'domain' => null, 'client' => true], $brand]);
+        $this->assertSame([null, true], [$a['brands'][1]['rank'], $a['brands'][1]['cited']]);
+    }
 }

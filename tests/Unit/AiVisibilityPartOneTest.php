@@ -245,15 +245,15 @@ class AiVisibilityPartOneTest extends TestCase
         ];
         $av = AiVisibilityPartOne::build($this->input(['competitors' => $comps, 'runs' => $runs]));
 
-        // Own brands sit on the cards one by one, in place of the client's combined row; peers and destinations do not.
-        $this->assertSame(['Brand', 'Shebara', 'Nujuma'], array_column($av['brands'], 'name'));
-        $this->assertSame(['var(--m1)', 'var(--o1)'], [$av['brands'][1]['color'], $av['brands'][2]['color']]);
+        // Own brands sit on the cards one by one, in place of the client's combined row, then main competitors and peers; destinations do not.
+        $this->assertSame(['Brand', 'Shebara', 'Nujuma', 'Soneva Jani'], array_column($av['brands'], 'name'));
+        $this->assertSame(['var(--m1)', 'var(--o1)', 'var(--p1)'], array_column(array_slice($av['brands'], 1), 'color'));
         $v = $av['visibility'];
-        // Keys follow the Competitors tab order (Nujuma b1, Shebara b2); the combined client b0 is not among them.
-        $this->assertSame(['b2', 'b1'], $v['market']['brands']);
-        $this->assertSame(['b2', 'b1'], $v['heatKeys']);
-        $this->assertSame(['b2', 'b1'], $v['sovLlmBrands']);
-        $this->assertEqualsCanonicalizing(['b1', 'b2'], array_column($v['sov'], 'key'));
+        // Keys follow the Competitors tab order (Nujuma b1, Shebara b2, Soneva Jani b3); the combined client b0 is not among them.
+        $this->assertSame(['b2', 'b1', 'b3'], $v['market']['brands']);
+        $this->assertSame(['b2', 'b1', 'b3'], $v['heatKeys']);
+        $this->assertSame(['b2', 'b1', 'b3'], $v['sovLlmBrands']);
+        $this->assertEqualsCanonicalizing(['b1', 'b2', 'b3'], array_column($v['sov'], 'key'));
         $this->assertSame(1, $v['volume']['men']);   // the overview still counts the client as a whole
         $this->assertSame(2, $av['visibility']['nonBrandedPrompts']);   // 'best overwater villas' and the Maldives question
         $g = collect($av['groups']['groups'])->keyBy('key');
@@ -521,5 +521,16 @@ class AiVisibilityPartOneTest extends TestCase
         $this->assertSame(400, $c->aiDays);
         \Illuminate\Support\Carbon::setTestNow();
         \Carbon\Carbon::setTestNow();
+    }
+
+    public function test_top_countries_count_every_answer_not_one_per_brand(): void
+    {
+        $run = fn (string $cc, string $p) => ['prompt' => $p, 'engine' => 'chatgpt', 'run_on' => '2026-10-06', 'country' => $cc, 'topic' => 'T', 'mentioned' => true, 'cited' => false,
+            'sentiment' => null, 'sources' => [], 'brands' => [['name' => 'Brand', 'client' => true, 'rank' => 1, 'cited' => false], ['name' => 'Rival', 'client' => false, 'rank' => 2, 'cited' => false]]];
+        $runs = [$run('sa', 'a'), $run('sa', 'b'), $run('ae', 'c'), $run('gb', 'd'), $run('us', 'e'), $run('de', 'f')];
+        $av = AiVisibilityPartOne::build($this->input(['runs' => $runs]));
+
+        $this->assertSame(['sa', 'ae', 'gb', 'us', 'de'], array_column($av['visibility']['market']['countries'], 0));
+        $this->assertSame([2, 1, 1, 1, 1], $av['visibility']['market']['cbm']['b1']);
     }
 }

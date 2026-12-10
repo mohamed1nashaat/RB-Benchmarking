@@ -14,11 +14,10 @@ class AnswerAnalyzer
      */
     public function analyze(string $text, array $sources, array $brands): array
     {
-        $domains = collect($sources)->pluck('domain')->filter()->map(fn ($d) => strtolower($d))->all();
         $found = [];
         foreach ($brands as $b) {
             $pos = $this->firstPosition($text, self::spellings($b));
-            $cited = $b['domain'] ? collect($domains)->contains(fn ($d) => self::sameSite($d, $b['domain'])) : false;
+            $cited = collect($sources)->contains(fn ($s) => self::linksTo((array) $s, $b['domain'] ?? null, $b['path'] ?? null));
             $found[] = ['name' => $b['name'], 'client' => (bool) ($b['client'] ?? false), 'pos' => $pos, 'cited' => $cited];
         }
 
@@ -39,12 +38,33 @@ class AnswerAnalyzer
         ];
     }
 
+    /**
+     * Does this source link to the brand's site? With a path (a brand page on a shared site such as marriott.com),
+     * the link must also contain that path segment; a redirect link (Google's /goto) then cannot be checked, so it does not count.
+     */
+    public static function linksTo(array $source, ?string $domain, ?string $path = null): bool
+    {
+        $url = (string) ($source['url'] ?? '');
+        $urlHost = (string) parse_url($url, PHP_URL_HOST);
+        $host = (string) ($source['domain'] ?? '') ?: $urlHost;
+        if (! $domain || $host === '' || ! self::sameSite($host, $domain)) {
+            return false;
+        }
+        if (! $path) {
+            return true;
+        }
+
+        return $urlHost !== '' && self::sameSite($urlHost, $domain)
+            && str_contains(rtrim(strtolower(rawurldecode((string) parse_url($url, PHP_URL_PATH))), '/').'/', '/'.$path.'/');
+    }
+
     /** Name, name without spaces or with hyphens, domain, domain stem and any extra aliases. */
     public static function spellings(array $brand): array
     {
         $name = trim($brand['name']);
         $list = [$name, str_replace(' ', '', $name), str_replace(' ', '-', $name)];
-        if (! empty($brand['domain'])) {
+        // A brand page on a shared site (marriott.com): the site's name is not the brand's.
+        if (! empty($brand['domain']) && empty($brand['path'])) {
             $d = preg_replace('/^www\./', '', strtolower($brand['domain']));
             $list[] = $d;
             $stem = explode('.', $d)[0];

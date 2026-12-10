@@ -125,8 +125,9 @@
             ? 'Monthly AI question tracker: '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' tracked questions in '.$av['monthLabel'].' (runs on '.implode(', ', $V['runDates']).'), from '.implode(', ', array_column($V['llm'], 0)).'. The simulated open model is left out.'
             : 'Semrush AI Visibility exports (being replaced; the tracker has no answers for this month), captured '.$V['captured'].'. For '.$client.': '.number_format($V['answers']).' answers to '.number_format($V['prompts']).' prompts on '.implode(', ', array_column($V['llm'], 0)).'.');
     $ownN = collect($mk['brands'] ?? [])->filter(fn ($k) => $isMine($k) && ! $B[$k]['client'])->count();
+    $peerN = collect($mk['brands'] ?? [])->filter(fn ($k) => ($B[$k]['group'] ?? null) === 'peer')->count();
     $mkSrc = ! $mk ? '' : ($isTrk ? ($ownN
-            ? ' Each of '.$client.'\'s '.$ownN.' brands is counted on its own, next to its '.(count($mk['brands']) - $ownN).' main competitors (the first in the Competitors tab order).'
+            ? ' Each of '.$client.'\'s '.$ownN.' brands is counted on its own, next to its '.(count($mk['brands']) - $ownN - $peerN).' main competitors (the first in the Competitors tab order)'.($peerN ? ' and its '.$peerN.' global peers' : '').'.'
             : ' '.$client.' and its '.(count($mk['brands']) - 1).' main competitors are counted (the first in the Competitors tab order).')
         : ' Brands with a prompt export: '.collect($mk['brands'])->map(fn ($k) => $B[$k]['name'])->implode(', ').'.'.($mk['missing'] ? ' Not included yet: '.implode(', ', $mk['missing']).'.' : ''));
     $menHow = $isTrk

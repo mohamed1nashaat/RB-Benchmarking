@@ -40,6 +40,9 @@ class AiVisibilityPartOne
     // The client's own brands (clients with several brands): shades of the brand red, so red still means the client.
     public const MINE = ['var(--m1)', 'var(--m2)', 'var(--m3)', 'var(--m4)'];
 
+    // Global peers (clients with grouped competitors): cool blue-grays, apart from the main competitors' warm grays.
+    public const PEERS = ['var(--p1)', 'var(--p2)', 'var(--p3)', 'var(--p4)', 'var(--p5)', 'var(--p6)', 'var(--p7)', 'var(--p8)'];
+
     public const LLM_LABELS = [
         'google_ai_overview' => 'Google AI Overviews', 'google_ai_mode' => 'Google AI Mode', 'gemini' => 'Gemini',
         'chatgpt' => 'ChatGPT', 'perplexity' => 'Perplexity', 'claude' => 'Claude', 'copilot' => 'Copilot',
@@ -63,7 +66,7 @@ class AiVisibilityPartOne
     {
         $profile = AiTrackingProfile::where('tenant_id', $tenantId)->first();
         $competitors = Competitor::where('tenant_id', $tenantId)->orderBy('sort_order')->orderBy('name')->get()
-            ->map(fn ($c) => ['name' => $c->name, 'domain' => $c->website ? self::host($c->website) : null, 'aliases' => $c->aliases ?? [], 'group' => $c->brand_group])->all();
+            ->map(fn ($c) => ['name' => $c->name, 'domain' => $c->website ? self::host($c->website) : null, 'path' => AiEngineClient::sitePath($c->website), 'aliases' => $c->aliases ?? [], 'group' => $c->brand_group])->all();
         $snapshot = AiVisibilitySnapshot::where('tenant_id', $tenantId)->whereNotNull('report_tables')->latest('report_month')->first();
         $semrush = SemrushReport::where('tenant_id', $tenantId)->get(['domain', 'is_client', 'metrics', 'topics', 'prompts', 'report_month', 'captured_at'])
             ->map(fn ($r) => ['domain' => $r->domain, 'is_client' => (bool) $r->is_client, 'metrics' => $r->metrics ?? [], 'topics' => $r->topics ?? [],
@@ -202,25 +205,25 @@ class AiVisibilityPartOne
     }
 
     /**
-     * The client, its own brands and the first MAIN_COMPETITORS main competitors (brands() keeps the Competitors tab order).
-     * Global peers and destinations have their own section.
+     * The client, its own brands, the first MAIN_COMPETITORS main competitors (brands() keeps the Competitors tab order)
+     * and its global peers. Destinations are places, not brands: they keep their own section.
      */
     private static function main(array $brands): array
     {
         $rest = array_slice($brands, 1);
-        $own = array_values(array_filter($rest, fn ($b) => ($b['group'] ?? null) === 'own'));
-        $main = array_values(array_filter($rest, fn ($b) => ($b['group'] ?? null) === null));
+        $of = fn (?string $g) => array_values(array_filter($rest, fn ($b) => ($b['group'] ?? null) === $g));
 
-        return array_merge([$brands[0]], $own, array_slice($main, 0, self::MAIN_COMPETITORS));
+        return array_merge([$brands[0]], $of('own'), array_slice($of(null), 0, self::MAIN_COMPETITORS), $of('peer'));
     }
 
     /** "Brand X and its 5 main competitors", or each own brand for clients with several. */
     private static function comparedNote(string $client, array $brands): string
     {
-        $own = collect($brands)->filter(fn ($b) => ($b['group'] ?? null) === 'own')->count();
+        $n = collect($brands)->countBy(fn ($b) => $b['group'] ?? '');
+        $peers = ($n['peer'] ?? 0) ? ' and '.$n['peer'].' global peers' : '';
 
-        return $own ? 'each of '.$client.'\'s '.$own.' brands next to its '.(count($brands) - 1 - $own).' main competitors'
-            : $client.' and its '.(count($brands) - 1).' main competitors';
+        return ($n['own'] ?? 0) ? 'each of '.$client.'\'s '.$n['own'].' brands next to its '.(($n[''] ?? 1) - 1).' main competitors'.$peers
+            : $client.' and its '.(($n[''] ?? 1) - 1).' main competitors'.$peers;
     }
 
     /** Brands the comparison cards show: with own brands, each own brand on its own instead of the client's combined row. */
@@ -285,14 +288,18 @@ class AiVisibilityPartOne
     {
         $list = [['name' => $in['client']['name'] ?? 'Client', 'domain' => self::host($in['client']['domain'] ?? null), 'aliases' => $in['client']['aliases'] ?? [], 'client' => true]];
         foreach ($in['competitors'] ?? [] as $c) {
-            $list[] = ['name' => $c['name'], 'domain' => self::host($c['domain'] ?? null), 'aliases' => $c['aliases'] ?? [], 'client' => false, 'group' => $c['group'] ?? null];
+            $list[] = ['name' => $c['name'], 'domain' => self::host($c['domain'] ?? null), 'path' => $c['path'] ?? null, 'aliases' => $c['aliases'] ?? [], 'client' => false, 'group' => $c['group'] ?? null];
         }
-        $own = 0;
+        $own = $peer = 0;
         foreach ($list as $i => &$b) {
             $b['key'] = 'b'.$i;
             $b['mine'] = $b['client'] || ($b['group'] ?? null) === 'own';
-            $b['color'] = $b['client'] ? self::ACCENT
-                : ($b['mine'] ? self::MINE[$own++ % count(self::MINE)] : self::OTHERS[($i - 1) % count(self::OTHERS)]);
+            $b['color'] = match (true) {
+                $b['client'] => self::ACCENT,
+                $b['mine'] => self::MINE[$own++ % count(self::MINE)],
+                ($b['group'] ?? null) === 'peer' => self::PEERS[$peer++ % count(self::PEERS)],
+                default => self::OTHERS[($i - 1) % count(self::OTHERS)],
+            };
         }
 
         return $list;
@@ -435,7 +442,8 @@ class AiVisibilityPartOne
 
             return $v->map(fn ($n) => $n / max(1, $v->sum()))->sortDesc()->map(fn ($s, $k) => [$k, $s])->values()->all();
         };
-        $topCountries = $nbRows->flatMap(fn ($r) => collect($r['per'])->filter(fn ($p) => $p['m'])->map(fn () => $r['country']))->filter()->countBy()->sortDesc()->take(5)->keys()->values();
+        // values(): the brand keys would otherwise overwrite each other, leaving one country per brand.
+        $topCountries = $nbRows->flatMap(fn ($r) => collect($r['per'])->filter(fn ($p) => $p['m'])->map(fn () => $r['country'])->values())->filter()->countBy()->sortDesc()->take(5)->keys()->values();
         $cb = fn (string $f) => $keys->mapWithKeys(fn ($k) => [$k => $topCountries->map(fn ($cc) => $count($nbRows->where('country', $cc), $k, $f))->all()])->all();
         $heat = function (string $f) use ($nbRows, $keys, $count) {
             $totals = $nbRows->groupBy('topic')->map(fn ($g) => $keys->sum(fn ($k) => $count($g, $k, $f)))->filter(fn ($n, $t) => $t !== '' && $n > 0)->sortDesc()->take(7);
@@ -634,7 +642,8 @@ class AiVisibilityPartOne
         $first = collect($runs)->reject(fn ($r) => AiEngineClient::simulated($r['engine']))->min('run_on');
         $runs = collect($runs)->filter(fn ($r) => $inPeriod($r['run_on']) && ! AiEngineClient::simulated($r['engine']));
         $named = $runs->where('mentioned', true)->filter(fn ($r) => $r['sentiment']);
-        $own = collect($brands)->pluck('domain')->filter()->all();
+        // Brand sites are not third-party sources; a brand page on a shared site (marriott.com) leaves the site in.
+        $own = collect($brands)->filter(fn ($b) => empty($b['path']))->pluck('domain')->filter()->all();
         $domains = $runs->filter(fn ($r) => $nonBranded($r['prompt']))
             ->flatMap(fn ($r) => collect($r['sources'])->pluck('domain')->filter()->map(fn ($d) => preg_replace('/^www\./', '', strtolower($d)))->unique())
             ->reject(fn ($d) => collect($own)->contains(fn ($o) => AnswerAnalyzer::sameSite($d, $o)))
@@ -644,7 +653,7 @@ class AiVisibilityPartOne
         // Each brand's own pages that answers link to: one count per answer and page, top 5 per brand.
         $pages = collect($brands)->filter(fn ($b) => $b['domain'])->mapWithKeys(function ($b) use ($runs) {
             $links = $runs->flatMap(fn ($r) => collect($r['sources'] ?? [])
-                ->filter(fn ($x) => AnswerAnalyzer::sameSite((string) ($x['domain'] ?? parse_url((string) ($x['url'] ?? ''), PHP_URL_HOST) ?? ''), $b['domain']))
+                ->filter(fn ($x) => AnswerAnalyzer::linksTo((array) $x, $b['domain'], $b['path'] ?? null))
                 // A link through a redirect (Google's /goto, Vertex) hides the page: count it as the brand's site itself.
                 ->map(fn ($x) => AnswerAnalyzer::sameSite((string) parse_url((string) ($x['url'] ?? ''), PHP_URL_HOST), $b['domain'])
                     ? self::pageKey((string) ($x['url'] ?? '')) : preg_replace('/^www\./', '', strtolower($b['domain'])))->filter()

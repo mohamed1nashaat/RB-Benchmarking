@@ -500,6 +500,22 @@ class AiEngineClient
         return $name !== '' && strcasecmp($name, $cc) !== 0 ? ['location_name' => $name] : ['location_code' => 2840];
     }
 
+    /**
+     * A brand whose website is one page on a shared site (marriott.com/en-us/hotels/ejhxr-the-st-regis-red-sea-resort/):
+     * the last path segment, which a link must contain to count as the brand's own page. Null for a whole site;
+     * language folders (/en/, /ar/, /en-us/) do not count as a path.
+     */
+    public static function sitePath(?string $url): ?string
+    {
+        if (! $url) {
+            return null;
+        }
+        $path = (string) parse_url(str_contains($url, '://') ? $url : 'https://'.$url, PHP_URL_PATH);
+        $parts = array_filter(explode('/', strtolower(rawurldecode($path))), fn ($s) => $s !== '' && ! preg_match('/^([a-z]{2}([-_][a-z]{2})?|index\.\w+)$/', $s));
+
+        return $parts ? end($parts) : null;
+    }
+
     public static function domainOf(string $url): string
     {
         $host = parse_url(str_contains($url, '://') ? $url : 'https://'.$url, PHP_URL_HOST) ?: $url;
