@@ -566,7 +566,7 @@
           @endforeach
           </tbody>
         </table></div>
-        <p class="av-note">@if($T['aiLeads'] && ($T['keyEvents'] ?? 0) < 30)Only {{ $int($T['keyEvents']) }} key events came from AI, so treat the lead as early. @endif AI traffic is a floor: Google AI Overviews clicks arrive as Google organic.</p>
+        <p class="av-note">@if($T['conversionEvents'] ?? [])Conversions are the GA4 events {{ implode(', ', $T['conversionEvents']) }}, counted directly because the property has no key events. @endif @if($T['aiLeads'] && ($T['keyEvents'] ?? 0) < 30)Only {{ $int($T['keyEvents']) }} key events came from AI, so treat the lead as early. @endif AI traffic is a floor: Google AI Overviews clicks arrive as Google organic.</p>
       @else<p class="av-note">No GA4 channel data for {{ $av['monthLabel'] }}.</p>@endif
     </div>
   </section>

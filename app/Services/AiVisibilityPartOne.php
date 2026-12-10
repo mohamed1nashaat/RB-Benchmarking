@@ -837,6 +837,8 @@ class AiVisibilityPartOne
                     : str_starts_with($to, $ym) && $to < Carbon::parse($ym.'-01')->endOfMonth()->toDateString())
                 ? Carbon::parse($to)->format('j M') : null,
             'kevCountries' => $kevCountries,
+            // GA4 events the sync counted as conversions in place of key events (none: GA4 key events).
+            'conversionEvents' => array_values($tables['live_sync']['conversion_events'] ?? []),
             'countryKeyEvents' => $byCountry->isNotEmpty() ? (int) $byCountry->sum(fn ($c) => $c[1]) : null,
             'countrySessions' => $byCountry->isNotEmpty() ? (int) $byCountry->sum(fn ($c) => $c[0]) : null,
             'assistantTop' => $assistantTop,

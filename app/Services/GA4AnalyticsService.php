@@ -717,6 +717,25 @@ class GA4AnalyticsService
 
         $aiRows    = $this->fetchAiSessionsByMonth($accessToken, $propertyId, $startDate, $endDate);
         $totalRows = $this->fetchTotalSessionsByMonth($accessToken, $propertyId, $startDate, $endDate);
+        if ($this->conversionEvents) {
+            $count = function (array $body) use ($accessToken, $propertyId) {
+                $rows = $this->withConversions($accessToken, $propertyId, $body, $this->aiReportRows($accessToken, $propertyId, $body)) ?? [];
+
+                return collect($rows)->mapWithKeys(fn ($r) => [substr($r[0], 0, 4).'-'.substr($r[0], 4, 2) => (int) $r[2]])->all();
+            };
+            $q = ['dateRanges' => [['startDate' => $startDate, 'endDate' => $endDate]], 'dimensions' => [['name' => 'yearMonth']], 'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents']]];
+            foreach ($count($q) as $m => $n) {
+                if (isset($totalRows[$m])) {
+                    $totalRows[$m]['key_events'] = $n;
+                }
+            }
+            $q['dimensionFilter'] = ['filter' => ['fieldName' => 'sessionDefaultChannelGroup', 'stringFilter' => ['matchType' => 'EXACT', 'value' => self::AI_CHANNEL]]];
+            foreach ($count($q) as $m => $n) {
+                if (isset($aiRows[$m])) {
+                    $aiRows[$m]['key_events'] = $n;
+                }
+            }
+        }
 
         $result = [];
         foreach ($totalRows as $month => $total) {
@@ -946,6 +965,51 @@ class GA4AnalyticsService
     /** GA4's default channel group for visits referred by AI assistants. */
     public const AI_CHANNEL = 'AI Assistant';
 
+    /** GA4 event names counted as conversions instead of the property's key events (empty: use key events). */
+    private array $conversionEvents = [];
+
+    /**
+     * Count these GA4 events as conversions in the AI report queries, for properties where the
+     * lead events are recorded but not marked as key events. Unlike marking them in GA4, this also
+     * covers past months.
+     */
+    public function useConversionEvents(array $events): static
+    {
+        $this->conversionEvents = array_values(array_filter(array_map('trim', $events)));
+
+        return $this;
+    }
+
+    /**
+     * Rows from a query whose metrics are [sessions, keyEvents, ...], with keyEvents replaced by the
+     * count of the conversion events for the same dimension values. Unchanged when none are set.
+     */
+    private function withConversions(string $token, string $propertyId, array $body, ?array $rows): ?array
+    {
+        if ($rows === null || ! $this->conversionEvents) {
+            return $rows;
+        }
+        $events = ['filter' => ['fieldName' => 'eventName', 'inListFilter' => ['values' => $this->conversionEvents]]];
+        $counts = $this->aiReportRows($token, $propertyId, array_merge(array_diff_key($body, ['orderBys' => 1]), [
+            'metrics' => [['name' => 'eventCount']],
+            'dimensionFilter' => isset($body['dimensionFilter']) ? ['andGroup' => ['expressions' => [$body['dimensionFilter'], $events]]] : $events,
+        ]));
+        if ($counts === null) {
+            return $rows;
+        }
+        $n = count($body['dimensions']);
+        $byKey = [];
+        foreach ($counts as $c) {
+            $byKey[implode("\x1f", array_slice($c, 0, $n))] = (int) $c[$n];
+        }
+
+        return array_map(function ($r) use ($byKey, $n) {
+            $r[$n + 1] = $byKey[implode("\x1f", array_slice($r, 0, $n))] ?? 0;
+
+            return $r;
+        }, $rows);
+    }
+
     /** Friendly platform name for an AI referrer (session source). */
     public static function aiPlatformName(string $source): string
     {
@@ -991,25 +1055,27 @@ class GA4AnalyticsService
         $ym = fn ($v) => substr($v, 0, 4).'-'.substr($v, 4, 2);
         $out = [];
 
-        $rows = $this->aiReportRows($token, $propertyId, [
+        $q = [
             'dateRanges' => $range,
             'dimensions' => [['name' => 'yearMonth'], ['name' => 'sessionDefaultChannelGroup']],
             'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
             'limit' => 5000,
-        ]);
+        ];
+        $rows = $this->withConversions($token, $propertyId, $q, $this->aiReportRows($token, $propertyId, $q));
         if ($rows !== null) {
             foreach ($rows as $r) {
                 $out['channels_monthly'][$ym($r[0])][$r[1]] = [(int) $r[2], (int) $r[3], round((float) $r[4], 2)];
             }
         }
 
-        $rows = $this->aiReportRows($token, $propertyId, [
+        $q = [
             'dateRanges' => $range,
             'dimensions' => [['name' => 'yearMonth'], ['name' => 'sessionSource']],
             'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
             'dimensionFilter' => $aiOnly,
             'limit' => 5000,
-        ]);
+        ];
+        $rows = $this->withConversions($token, $propertyId, $q, $this->aiReportRows($token, $propertyId, $q));
         if ($rows !== null) {
             foreach ($rows as $r) {
                 $name = self::aiPlatformName($r[1]);
@@ -1039,13 +1105,14 @@ class GA4AnalyticsService
         }
 
         // Where AI visitors are: GA4's country for sessions that came from an AI assistant, per assistant.
-        $rows = $this->aiReportRows($token, $propertyId, [
+        $q = [
             'dateRanges' => $range,
             'dimensions' => [['name' => 'yearMonth'], ['name' => 'countryId'], ['name' => 'sessionSource']],
             'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
             'dimensionFilter' => $aiOnly,
             'limit' => 10000,
-        ]);
+        ];
+        $rows = $this->withConversions($token, $propertyId, $q, $this->aiReportRows($token, $propertyId, $q));
         if ($rows !== null) {
             foreach ($rows as $r) {
                 $cc = strtoupper($r[1]);
@@ -1087,24 +1154,26 @@ class GA4AnalyticsService
                 $out['purchases_daily'][$d($r[0])][$r[1]] = [(int) $r[2], round((float) $r[3], 2)];
             }
         }
-        $rows = $this->aiReportRows($token, $propertyId, [
+        $q = [
             'dateRanges' => $dayRange,
             'dimensions' => [['name' => 'date'], ['name' => 'sessionDefaultChannelGroup']],
             'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
             'limit' => 20000,
-        ]);
+        ];
+        $rows = $this->withConversions($token, $propertyId, $q, $this->aiReportRows($token, $propertyId, $q));
         if ($rows !== null) {
             foreach ($rows as $r) {
                 $out['channels_daily'][$d($r[0])][$r[1]] = [(int) $r[2], (int) $r[3], round((float) $r[4], 2)];
             }
         }
-        $rows = $this->aiReportRows($token, $propertyId, [
+        $q = [
             'dateRanges' => $dayRange,
             'dimensions' => [['name' => 'date'], ['name' => 'countryId'], ['name' => 'sessionSource']],
             'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
             'dimensionFilter' => $aiOnly,
             'limit' => 20000,
-        ]);
+        ];
+        $rows = $this->withConversions($token, $propertyId, $q, $this->aiReportRows($token, $propertyId, $q));
         if ($rows !== null) {
             foreach ($rows as $r) {
                 $day = $d($r[0]);
@@ -1154,14 +1223,15 @@ class GA4AnalyticsService
             }
         }
 
-        $rows = $this->aiReportRows($token, $propertyId, [
+        $q = [
             'dateRanges' => $range,
             'dimensions' => [['name' => 'yearMonth'], ['name' => 'landingPage']],
             'metrics' => [['name' => 'sessions'], ['name' => 'keyEvents'], ['name' => 'purchaseRevenue']],
             'dimensionFilter' => $aiOnly,
             'orderBys' => [['metric' => ['metricName' => 'sessions'], 'desc' => true]],
             'limit' => 10000,
-        ]);
+        ];
+        $rows = $this->withConversions($token, $propertyId, $q, $this->aiReportRows($token, $propertyId, $q));
         if ($rows !== null) {
             foreach ($rows as $r) {
                 $m = $ym($r[0]);

@@ -39,6 +39,9 @@ class AiVisibilityLiveSync
         $site = $seo['search_console_site'] ?? null;
         $startDate = now()->subMonths(24)->startOfMonth()->format('Y-m-d');
         $endDate = now()->format('Y-m-d');
+        // GA4 events counted as conversions when the property has none marked as key events (settings.seo.ga4_conversion_events).
+        $conversionEvents = array_values((array) ($seo['ga4_conversion_events'] ?? []));
+        $this->ga4->useConversionEvents($conversionEvents);
 
         $ga4MonthData = $property ? $this->ga4->getAiTrafficByMonth($integration, $property, $startDate, $endDate) : [];
         $gscMonthData = $site ? $this->gsc->getAiImpressionsByMonth($integration, $site, $startDate, $endDate) : [];
@@ -101,7 +104,7 @@ class AiVisibilityLiveSync
                 $merged[$key] = array_replace($merged[$key] ?? [], $byMonth);
                 ksort($merged[$key]);
             }
-            $merged['live_sync'] = ['ga4_at' => now()->toIso8601String(), 'from' => $startDate, 'to' => $endDate];
+            $merged['live_sync'] = ['ga4_at' => now()->toIso8601String(), 'from' => $startDate, 'to' => $endDate, 'conversion_events' => $conversionEvents];
             $snapshot->report_tables = $merged;
             $snapshot->save();
             $imported++;
