@@ -74,6 +74,13 @@
     // Grouped bars: groups = brands, bars = series. $values[brandKey][seriesIndex].
     $grouped = function (array $groupKeys, array $series, array $values, bool $isPct) use ($B, $isMine, $niceMax, $int, $pct) {
         $W = 1100; $H = 240; $m = ['t' => 12, 'r' => 8, 'b' => 30, 'l' => 44];
+        // Many brands: names that do not fit under their bars are cut to 24 characters and slanted, and the chart grows to fit them.
+        $label = fn ($k) => \Illuminate\Support\Str::limit($B[$k]['name'], 24, '…');
+        $slant = count($groupKeys) && collect($groupKeys)->contains(fn ($k) => mb_strlen($label($k)) * 6.6 > ($W - 52) / count($groupKeys) * 0.95);
+        if ($slant) {
+            $grow = (int) ceil(collect($groupKeys)->max(fn ($k) => mb_strlen($label($k))) * 6.6 * 0.42);
+            $m['b'] += $grow; $H += $grow;
+        }
         $all = []; foreach ($groupKeys as $k) foreach ($values[$k] ?? [] as $v) $all[] = $v;
         $max = $niceMax(max($all ?: [0]));
         $y = fn ($v) => $H - $m['b'] - $v / $max * ($H - $m['b'] - $m['t']);
@@ -88,7 +95,8 @@
         foreach (array_values($groupKeys) as $gi => $k) {
             $gx = $m['l'] + $gi * $gw + ($gw - $inner) / 2;
             $isMe = $isMine($k);
-            $svg .= '<text x="'.round($m['l'] + $gi * $gw + $gw / 2, 2).'" y="'.($H - $m['b'] + 18).'" text-anchor="middle"'.($isMe ? ' style="fill:var(--fg);font-weight:600"' : '').'>'.e($B[$k]['name']).'</text>';
+            $lx = round($m['l'] + $gi * $gw + $gw / 2, 2); $ly = $H - $m['b'] + ($slant ? 12 : 18);
+            $svg .= '<text x="'.$lx.'" y="'.$ly.'" text-anchor="'.($slant ? 'end' : 'middle').'"'.($slant ? ' transform="rotate(-35 '.$lx.' '.$ly.')"' : '').($isMe ? ' style="fill:var(--fg);font-weight:600"' : '').'>'.e($label($k)).'<title>'.e($B[$k]['name']).'</title></text>';
             foreach ($values[$k] ?? [] as $si => $v) {
                 $svg .= '<rect data-tip="'.e($B[$k]['name'].' · '.$series[$si].': '.($isPct ? $pct($v) : $int($v))).'" x="'.round($gx + $si * $bw + $bw * 0.06, 2).'" width="'.round($bw * 0.88, 2).'" y="'.round($y($v), 2).'" height="'.round(max(0, $y(0) - $y($v)), 2).'" rx="2" fill="'.\App\Services\AiVisibilityPartOne::SERIES[$si % 6].'"/>';
             }
