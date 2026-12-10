@@ -418,4 +418,25 @@ class AiPromptTrackingTest extends TestCase
         $this->assertSame('negative', collect($run->fresh()->brands)->firstWhere('name', 'Comvita')['sentiment']);
         $this->assertSame('positive', $run->fresh()->sentiment);
     }
+
+    public function test_date_filter_is_hidden_while_answers_are_from_one_month(): void
+    {
+        $t = Tenant::factory()->create();
+        $p = AiTrackedPrompt::create(['tenant_id' => $t->id, 'prompt' => 'q', 'prompt_hash' => AiTrackedPrompt::hashOf('q'), 'country' => 'sa']);
+        $answer = fn (string $engine, string $on) => AiPromptRun::create(['tenant_id' => $t->id, 'ai_tracked_prompt_id' => $p->id, 'engine' => $engine, 'model' => 'x', 'run_on' => $on, 'status' => 'ok']);
+        $since = function () use ($t) {
+            $c = new \App\Livewire\Pages\ClientDashboard;
+            $c->clientId = $t->id;
+
+            return $c->aiLockedSince();
+        };
+
+        $this->assertNull($since());                    // no answers yet: the filter stays (GA4 may have data)
+        $answer('chatgpt', '2026-12-08');
+        $answer('gemini', '2026-12-09');
+        $answer('ollama', '2026-11-30');                 // the simulated model does not count
+        $this->assertSame('2026-12-08', $since());
+        $answer('chatgpt', '2027-01-01');
+        $this->assertNull($since());                    // two months: the filter is back
+    }
 }

@@ -57,6 +57,15 @@
     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px">
         @if($aiVisibilitySection === 'settings')
             <button type="button" wire:click="setAiVisibilitySection('overview')" class="btn-secondary">Back to report</button>
+        @elseif($aiLockedSince ?? null)
+            {{-- One month of AI answers so far: every period would show the same numbers, so there is no filter yet. --}}
+            <div class="input-field" data-testid="ai-period-locked" title="All AI answers so far are from one monthly run. The date filter appears after the next run, on the 1st of the month."
+                style="display:inline-flex;align-items:center;gap:8px;width:auto;padding:6px 12px;white-space:nowrap">
+                <x-heroicon-o-calendar-days class="w-4 h-4" style="opacity:.7" />
+                <span style="font-weight:600">All data</span>
+                <span style="color:var(--ai-muted)">since {{ \Illuminate\Support\Carbon::parse($aiLockedSince)->format('j M Y') }}</span>
+            </div>
+            <button type="button" wire:click="setAiVisibilitySection('settings')" class="btn-secondary">Data &amp; settings</button>
         @else
             {{-- Period: one field. Opens quick periods, "last N days" (like Shopify) and custom dates. --}}
             @php

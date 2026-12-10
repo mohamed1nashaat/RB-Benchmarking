@@ -353,12 +353,35 @@ class ClientDashboard extends Component
     /** @return array{0: string, 1: string} the report's from/to dates; the last 30 days until a period is picked */
     private function aiRange(): array
     {
+        if ($since = $this->aiLockedSince()) {
+            return [$since, now()->toDateString()];
+        }
         if (! $this->aiFrom || ! $this->aiTo) {
             $this->setAiPeriod($this->aiPreset !== '' && isset(self::AI_PRESETS[$this->aiPreset]) ? $this->aiPreset : '30d');
         }
 
         return [$this->aiFrom, $this->aiTo];
     }
+    /** Per request: [client id, first answer date or null]. */
+    private ?array $aiLockCache = null;
+
+    /**
+     * While a client's AI answers all come from one month, a date filter cannot change anything:
+     * the filter is hidden and the report shows everything since the first answer (this date).
+     * Null once there are answers in two months, or none yet.
+     */
+    public function aiLockedSince(): ?string
+    {
+        if (($this->aiLockCache[0] ?? null) !== $this->clientId) {
+            $simulated = collect(\App\Services\AiTracking\AiEngineClient::ENGINES)->filter(fn ($e) => $e['simulated'] ?? false)->keys()->all();
+            $days = \App\Models\AiPromptRun::where('tenant_id', $this->clientId)->where('status', 'ok')->whereNotIn('engine', $simulated)
+                ->distinct()->pluck('run_on')->map(fn ($d) => substr((string) $d, 0, 10));
+            $this->aiLockCache = [$this->clientId, $days->map(fn ($d) => substr($d, 0, 7))->unique()->count() === 1 ? $days->min() : null];
+        }
+
+        return $this->aiLockCache[1];
+    }
+
     // Monthly upload: workbook + Semrush exports, checked before saving.
     public $aiImportFiles = [];
     public string $aiImportDate = '';
@@ -2566,6 +2589,7 @@ class ClientDashboard extends Component
             'categories' => $categories,
             'subCategories' => $subCategories,
             'campaignCategories' => $campaignCategories,
+            'aiLockedSince' => $this->activeTabIndex === 3 ? $this->aiLockedSince() : null,
             'aiPartOne' => $this->activeTabIndex === 3 && $this->aiVisibilitySection === 'overview'
                 ? \App\Services\AiVisibilityPartOne::forTenant($this->clientId, $this->dashboardData['client']['name'] ?? 'the brand', null, ...$this->aiRange()) : null,
             'social' => $this->activeTabIndex === 4 ? \App\Services\SproutSocial\SocialReport::forTenant($this->clientId, ...$this->socialRange()) : null,
