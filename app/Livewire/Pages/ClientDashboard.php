@@ -366,7 +366,7 @@ class ClientDashboard extends Component
     private ?array $aiLockCache = null;
 
     /**
-     * While a client's AI answers all come from one month, a date filter cannot change anything:
+     * While a client's AI answers (and any GA4 / Search Console days) all come from one month, a date filter cannot change anything:
      * the filter is hidden and the report shows everything since the first answer (this date).
      * Null once there are answers in two months, or none yet.
      */
@@ -376,7 +376,10 @@ class ClientDashboard extends Component
             $simulated = collect(\App\Services\AiTracking\AiEngineClient::ENGINES)->filter(fn ($e) => $e['simulated'] ?? false)->keys()->all();
             $days = \App\Models\AiPromptRun::where('tenant_id', $this->clientId)->where('status', 'ok')->whereNotIn('engine', $simulated)
                 ->distinct()->pluck('run_on')->map(fn ($d) => substr((string) $d, 0, 10));
-            $this->aiLockCache = [$this->clientId, $days->map(fn ($d) => substr($d, 0, 7))->unique()->count() === 1 ? $days->min() : null];
+            // GA4 / Search Console days count too: traffic from earlier months is something the filter can change.
+            $tables = \App\Models\AiVisibilitySnapshot::where('tenant_id', $this->clientId)->whereNotNull('report_tables')->latest('report_month')->first()?->report_tables ?? [];
+            $traffic = collect(['channels_daily', 'gsc_daily'])->flatMap(fn ($k) => array_keys($tables[$k] ?? []))->map(fn ($d) => substr((string) $d, 0, 10));
+            $this->aiLockCache = [$this->clientId, $days->isNotEmpty() && $days->merge($traffic)->map(fn ($d) => substr($d, 0, 7))->unique()->count() === 1 ? $days->min() : null];
         }
 
         return $this->aiLockCache[1];

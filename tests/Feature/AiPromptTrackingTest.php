@@ -436,6 +436,11 @@ class AiPromptTrackingTest extends TestCase
         $answer('gemini', '2026-12-09');
         $answer('ollama', '2026-11-30');                 // the simulated model does not count
         $this->assertSame('2026-12-08', $since());
+        $snapshot = \App\Models\AiVisibilitySnapshot::create(['tenant_id' => $t->id, 'report_month' => '2026-12', 'snapshot_date' => '2026-12-01', 'report_tables' => ['channels_daily' => ['2026-12-01' => ['Direct' => [5, 0, 0]]]]]);
+        $this->assertSame('2026-12-08', $since());       // GA4 in the same month: still hidden
+        $snapshot->update(['report_tables' => ['channels_daily' => ['2026-10-18' => ['Direct' => [5, 0, 0]]]]]);
+        $this->assertNull($since());                    // GA4 from October: the filter can change the traffic, so it stays
+        $snapshot->delete();
         $answer('chatgpt', '2027-01-01');
         $this->assertNull($since());                    // two months: the filter is back
     }
