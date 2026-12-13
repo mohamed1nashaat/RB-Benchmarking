@@ -129,4 +129,71 @@ class GoogleAdsMetricsSyncServiceTest extends TestCase
         $this->assertEquals(5000, $metric->impressions);
         $this->assertEquals(200, $metric->clicks);
     }
+
+    public function test_updates_a_day_saved_by_another_import_instead_of_adding_a_second_row(): void
+    {
+        $campaign = AdCampaign::factory()->create([
+            'tenant_id' => $this->tenant->id,
+            'ad_account_id' => $this->adAccount->id,
+            'external_campaign_id' => '222222',
+            'objective' => 'leads',
+        ]);
+
+        // A row for the same day from a CSV import, with a different checksum.
+        AdMetric::create([
+            'tenant_id' => $this->tenant->id,
+            'date' => '2026-03-01',
+            'platform' => 'google',
+            'ad_account_id' => $this->adAccount->id,
+            'ad_campaign_id' => $campaign->id,
+            'spend' => 4.00,
+            'impressions' => 100,
+            'clicks' => 3,
+            'checksum' => 'csv-import-row',
+        ]);
+
+        $service = new GoogleAdsMetricsSyncService($this->app->make(GoogleAdsService::class));
+        $method = new \ReflectionMethod($service, 'syncMetricsToDatabase');
+        $method->setAccessible(true);
+
+        $method->invoke($service, $this->adAccount, [[
+            'campaign_id' => '222222',
+            'campaign_name' => 'Test Campaign',
+            'date' => '2026-03-01',
+            'impressions' => 900,
+            'clicks' => 30,
+            'spend' => 12.50,
+            'conversions' => 2,
+            'revenue' => 0,
+            'video_views' => 0,
+            'interactions' => 30,
+            'view_through_conversions' => 0,
+            'channel_type' => 'SEARCH',
+        ]]);
+
+        $rows = AdMetric::where('ad_campaign_id', $campaign->id)->get();
+        $this->assertCount(1, $rows);
+        $this->assertEquals(12.50, (float) $rows->first()->spend);
+        $this->assertEquals(900, $rows->first()->impressions);
+    }
+
+    public function test_database_rejects_a_second_row_for_the_same_campaign_and_day(): void
+    {
+        $campaign = AdCampaign::factory()->create([
+            'tenant_id' => $this->tenant->id,
+            'ad_account_id' => $this->adAccount->id,
+        ]);
+        $row = [
+            'tenant_id' => $this->tenant->id,
+            'date' => '2026-03-01',
+            'platform' => 'google',
+            'ad_account_id' => $this->adAccount->id,
+            'ad_campaign_id' => $campaign->id,
+            'spend' => 1,
+        ];
+        AdMetric::create($row + ['checksum' => 'first']);
+
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        AdMetric::create($row + ['checksum' => 'second']);
+    }
 }

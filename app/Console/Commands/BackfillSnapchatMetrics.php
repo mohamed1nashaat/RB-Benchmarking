@@ -19,7 +19,7 @@ class BackfillSnapchatMetrics extends Command
                             {--end-date= : End date (Y-m-d format, default: today)}
                             {--account-id= : Specific ad account ID to backfill}
                             {--full-history : Backfill all available historical data (20+ years)}
-                            {--quick : Use TOTAL granularity for fast verification (no daily breakdown)}';
+                            {--quick : Print TOTAL-granularity totals for a fast check, without saving (no daily breakdown)}';
 
     protected $description = 'Backfill historical Snapchat Ads metrics data (supports 20+ years of data)';
 
@@ -39,7 +39,7 @@ class BackfillSnapchatMetrics extends Command
         $quickMode = $this->option('quick');
 
         if ($quickMode) {
-            $this->warn("Quick mode enabled - using TOTAL granularity (no daily breakdown)");
+            $this->warn("Quick mode enabled - printing TOTAL granularity totals only, nothing is saved");
         }
 
         // Parse date range
@@ -205,46 +205,16 @@ class BackfillSnapchatMetrics extends Command
                         continue;
                     }
 
-                    // For TOTAL granularity, use end date as the metric date
-                    $metricDate = $stat['end_date'] ?? $endDate;
-                    $checksum = $this->generateChecksum($adAccount->id, $campaign->id, 'total_' . $metricDate);
-
-                    $signUps = $stat['sign_ups'] ?? 0;
-                    $swipes = $stat['swipes'] ?? 0;
-                    $purchases = $stat['purchases'] ?? 0;
-
-                    AdMetric::updateOrCreate(
-                        ['checksum' => $checksum],
-                        [
-                            'tenant_id' => $adAccount->tenant_id,
-                            'date' => $metricDate,
-                            'platform' => 'snapchat',
-                            'ad_account_id' => $adAccount->id,
-                            'ad_campaign_id' => $campaign->id,
-                            'objective' => $campaign->objective,
-                            'funnel_stage' => $campaign->funnel_stage,
-                            'user_journey' => $campaign->user_journey,
-                            'has_pixel_data' => $campaign->has_pixel_data,
-                            'spend' => $stat['spend'] ?? 0,
-                            'impressions' => $stat['impressions'] ?? 0,
-                            'clicks' => $swipes,
-                            'link_clicks' => $swipes,
-                            'swipes' => $swipes,
-                            'video_views' => $stat['video_views'] ?? 0,
-                            'conversions' => $purchases + $signUps,
-                            'leads' => $signUps,
-                            'native_leads' => $signUps,
-                            'blended_leads' => $signUps,
-                            'sign_ups' => $signUps,
-                            'revenue' => $stat['purchase_value'] ?? 0,
-                            'purchases' => $purchases,
-                            'calls' => 0,
-                            'sessions' => 0,
-                            'atc' => $stat['add_to_cart'] ?? 0,
-                            'reach' => 0,
-                        ]
-                    );
-                    $totalSynced++;
+                    // Report only. A whole-period total saved as one day's row would double count
+                    // next to the daily rows (one row per account, campaign and day is enforced).
+                    $this->line(sprintf(
+                        '        %s → %s: spend %.2f, impressions %d, swipes %d (not saved)',
+                        $stat['start_date'] ?? $startDate,
+                        $stat['end_date'] ?? $endDate,
+                        $stat['spend'] ?? 0,
+                        $stat['impressions'] ?? 0,
+                        $stat['swipes'] ?? 0
+                    ));
                 }
             } catch (\Exception $e) {
                 Log::warning('Snapchat quick sync failed', [

@@ -404,12 +404,17 @@ class GoogleAdsMetricsSyncService
                     $metricRow['date']
                 );
 
-                // Check if metric already exists
-                $existingMetric = AdMetric::where('checksum', $checksum)->first();
+                // One row per account, campaign and day (unique in the database).
+                // Match on that, not the checksum, so a row from a CSV import is updated instead of clashing.
+                $existingMetric = AdMetric::where('ad_account_id', $account->id)
+                    ->where('ad_campaign_id', $campaign->id)
+                    ->whereDate('date', $metricRow['date'])
+                    ->first();
 
                 if ($existingMetric) {
                     // Update existing metric
                     $existingMetric->update([
+                        'checksum' => $checksum,
                         'spend' => $metricRow['spend'],
                         'impressions' => $metricRow['impressions'],
                         'clicks' => $metricRow['clicks'],
